@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /profil
+Disallow: /library
+Disallow: /login
+Disallow: /register
+Disallow: /reset-password
+Disallow: /forgot-password

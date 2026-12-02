@@ -1,9 +1,11 @@
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import apiClient from '../api/client';
+import { useNotificationStore } from '../stores/notifications';
 
 export function useMediaDetails(mediaType, mediaId) {
   const { t, locale } = useI18n();
+  const notifStore = useNotificationStore();
 
   const isMovie = computed(() => mediaType.value === 'movie');
   const apiSegment = computed(() => (isMovie.value ? 'movies' : 'series'));
@@ -34,11 +36,13 @@ export function useMediaDetails(mediaType, mediaId) {
   const userComment = ref('');
   const statusUserMedia = ref('UNDEFINED');
   const textWatchedWithDate = ref('');
+  const watchedDateIso = ref(null);
 
   // Series season state
   const selectedSeasonInfo = ref(null);
   const loadingSeason = ref(false);
   const activeSeasonNumber = ref(null);
+  const episodeProgressVersion = ref(0);
 
   const title = computed(() => details.value.title || details.value.name || '');
 
@@ -209,6 +213,20 @@ export function useMediaDetails(mediaType, mediaId) {
 
   const displayRating = computed(() => (userRating.value > 0 ? `${userRating.value}/10` : t('common.rating')));
 
+  const todayIso = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const hasNewEpisodeToCatchUp = computed(() => {
+    if (isMovie.value || statusUserMedia.value !== 'WATCHED') return false;
+    if (!watchedDateIso.value || watchedDateIso.value.startsWith('1970-01-01')) return false;
+    const airDate = details.value.last_episode_to_air?.air_date;
+    if (!airDate) return false;
+    const today = todayIso();
+    return airDate > watchedDateIso.value && airDate <= today;
+  });
+
   const handleAuthError = (error) => {
     if (error.response && (error.response.status === 401 || error.response.status === 403)) {
       localStorage.removeItem('user_token');
@@ -307,6 +325,9 @@ export function useMediaDetails(mediaType, mediaId) {
 
       if (statusUserMedia.value === 'WATCHED') {
         const watchedResponse = await apiClient.get(`/${userApiSegment.value}/watched-date/${mediaId.value}`);
+        watchedDateIso.value = watchedResponse.data && watchedResponse.data !== 'NOT_WATCHED_YET'
+          ? String(watchedResponse.data).slice(0, 10)
+          : null;
 
         let baseText = isMovie.value ? t('media.watchedLongAgo') : t('media.finishedLongAgo');
         if (watchedResponse.data && !String(watchedResponse.data).startsWith('1970-01-01')) {
@@ -465,6 +486,41 @@ export function useMediaDetails(mediaType, mediaId) {
     }
   };
 
+  const markLatestEpisodeWatched = async () => {
+    if (!checkAuth(t('auth.mustLogin'))) return;
+    try {
+      const today = todayIso();
+      await apiClient.put(`/${userApiSegment.value}/status/${mediaId.value}`, {
+        status: 'WATCHED',
+        watchedAt: today
+      });
+      statusUserMedia.value = 'WATCHED';
+      watchedDateIso.value = today;
+
+      // Auto-check the latest aired episode in local episode progress
+      const lastEp = details.value.last_episode_to_air;
+      if (!isMovie.value && lastEp?.season_number != null && lastEp?.episode_number != null) {
+        const key = `mymovies-ep-progress-${mediaId.value}-s${lastEp.season_number}`;
+        try {
+          const saved = JSON.parse(localStorage.getItem(key) || '[]');
+          const list = Array.isArray(saved) ? saved : [];
+          if (!list.includes(lastEp.episode_number)) {
+            list.push(lastEp.episode_number);
+            localStorage.setItem(key, JSON.stringify(list));
+          }
+          episodeProgressVersion.value += 1;
+        } catch {
+          // Ignore storage error
+        }
+      }
+
+      await fetchStatusUserMedia();
+      notifStore.fetchNotifications(true);
+    } catch (error) {
+      handleAuthError(error);
+    }
+  };
+
   const resetAndLoad = async () => {
     if (!mediaId.value) return;
     details.value = {};
@@ -475,6 +531,7 @@ export function useMediaDetails(mediaType, mediaId) {
     trailerKey.value = null;
     collectionDetails.value = null;
     statusUserMedia.value = 'UNDEFINED';
+    watchedDateIso.value = null;
     userRating.value = 0;
     userComment.value = '';
     selectedSeasonInfo.value = null;
@@ -526,6 +583,7 @@ export function useMediaDetails(mediaType, mediaId) {
     selectedSeasonInfo,
     loadingSeason,
     activeSeasonNumber,
+    episodeProgressVersion,
     title,
     isReleased,
     statusBadge,
@@ -544,6 +602,7 @@ export function useMediaDetails(mediaType, mediaId) {
     textButtonStatus,
     itemsStatus,
     displayRating,
+    hasNewEpisodeToCatchUp,
     checkAuth,
     fetchStatusUserMedia,
     fetchSeasonDetails,
@@ -552,6 +611,7 @@ export function useMediaDetails(mediaType, mediaId) {
     confirmDelete,
     handleDateConfirm,
     saveRating,
+    markLatestEpisodeWatched,
     resetAndLoad
   };
 }

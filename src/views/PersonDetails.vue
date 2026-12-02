@@ -2,10 +2,10 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import axios from 'axios';
+import apiClient from '../api/client';
 import noPoster from '../assets/noPosterAvailable.webp';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+import AuthDialog from '../components/AuthDialog.vue';
+import { updatePageMeta } from '../utils/seo';
 
 const route = useRoute();
 const router = useRouter();
@@ -21,6 +21,11 @@ const showFullBio = ref(false);
 const activeRoleFilter = ref('all'); // 'all' | 'directing' | 'acting' | 'crew'
 const filmographyQuery = ref('');
 
+const isFavorite = ref(false);
+const favoriteLoading = ref(false);
+const dialogAuth = ref(false);
+const authMessage = ref('');
+
 const knownForScrollRef = ref(null);
 
 const scrollKnownFor = (dir) => {
@@ -31,8 +36,17 @@ const scrollKnownFor = (dir) => {
 
 const fetchPersonDetails = async () => {
   try {
-    const response = await axios.get(`${API_BASE_URL}/person/${personId.value}`);
+    const response = await apiClient.get(`/person/${personId.value}`);
     personDetails.value = response.data;
+    if (personDetails.value.name) {
+      updatePageMeta({
+        title: personDetails.value.name,
+        description: personDetails.value.biography || undefined,
+        image: personDetails.value.profile_path
+          ? `https://image.tmdb.org/t/p/w500${personDetails.value.profile_path}`
+          : undefined
+      });
+    }
   } catch (error) {
     console.error('Error fetching person details:', error);
   }
@@ -40,7 +54,7 @@ const fetchPersonDetails = async () => {
 
 const fetchPersonCredits = async () => {
   try {
-    const response = await axios.get(`${API_BASE_URL}/person/${personId.value}/credits`);
+    const response = await apiClient.get(`/person/${personId.value}/credits`);
     const rawCast = response.data.cast || [];
     const rawCrew = response.data.crew || [];
 
@@ -86,10 +100,48 @@ const fetchPersonCredits = async () => {
 
 const fetchExternalIds = async () => {
   try {
-    const response = await axios.get(`${API_BASE_URL}/person/${personId.value}/external_ids`);
+    const response = await apiClient.get(`/person/${personId.value}/external_ids`);
     externalIds.value = response.data;
   } catch (error) {
     console.error('Error fetching external ids:', error);
+  }
+};
+
+const fetchFavoriteStatus = async () => {
+  if (!localStorage.getItem('user_token')) {
+    isFavorite.value = false;
+    return;
+  }
+  try {
+    const res = await apiClient.get(`/user/favorite-people/status/${personId.value}`);
+    isFavorite.value = Boolean(res.data);
+  } catch {
+    isFavorite.value = false;
+  }
+};
+
+const toggleFavorite = async () => {
+  if (!localStorage.getItem('user_token')) {
+    authMessage.value = t('auth.mustLogin');
+    dialogAuth.value = true;
+    return;
+  }
+  favoriteLoading.value = true;
+  try {
+    if (isFavorite.value) {
+      await apiClient.delete(`/user/favorite-people/${personId.value}`);
+      isFavorite.value = false;
+    } else {
+      await apiClient.post(`/user/favorite-people/${personId.value}`, {
+        personName: personDetails.value.name,
+        profilePath: personDetails.value.profile_path
+      });
+      isFavorite.value = true;
+    }
+  } catch (error) {
+    console.error('Error toggling favorite person:', error);
+  } finally {
+    favoriteLoading.value = false;
   }
 };
 
@@ -222,7 +274,7 @@ const goToMedia = (item) => {
 
 const loadData = async () => {
   isLoading.value = true;
-  await Promise.all([fetchPersonDetails(), fetchPersonCredits(), fetchExternalIds()]);
+  await Promise.all([fetchPersonDetails(), fetchPersonCredits(), fetchExternalIds(), fetchFavoriteStatus()]);
   if (route.path.startsWith('/director/') && directingCredits.value.length > 0) {
     activeRoleFilter.value = 'directing';
   } else {
@@ -391,7 +443,20 @@ watch(
             </span>
           </div>
 
-          <h1 class="person-name mb-5">{{ personDetails.name }}</h1>
+          <div class="d-flex align-center flex-wrap justify-space-between ga-4 mb-5">
+            <h1 class="person-name mb-0">{{ personDetails.name }}</h1>
+            <v-btn
+              :color="isFavorite ? '#FF528C' : '#8C52FF'"
+              :variant="isFavorite ? 'flat' : 'tonal'"
+              rounded="pill"
+              class="text-none font-weight-semibold px-5"
+              :prepend-icon="isFavorite ? 'mdi-heart' : 'mdi-heart-outline'"
+              :loading="favoriteLoading"
+              @click="toggleFavorite"
+            >
+              {{ isFavorite ? $t('person.favorited') : $t('person.addFavorite') }}
+            </v-btn>
+          </div>
 
           <!-- Biography -->
           <div class="mb-10">
@@ -550,6 +615,8 @@ watch(
       </v-row>
     </v-container>
   </div>
+
+  <AuthDialog v-model="dialogAuth" :message="authMessage" />
 </template>
 
 <style scoped>

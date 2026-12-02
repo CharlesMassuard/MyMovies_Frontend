@@ -22,10 +22,11 @@ defineProps({
   itemsStatus: { type: Array, required: true },
   displayRating: { type: String, required: true },
   showRatingButton: { type: Boolean, default: true },
-  trailerKey: { type: String, default: null }
+  trailerKey: { type: String, default: null },
+  hasNewEpisodeToCatchUp: { type: Boolean, default: false }
 });
 
-defineEmits(['main-click', 'update-status', 'open-rating', 'open-trailer']);
+defineEmits(['main-click', 'update-status', 'open-rating', 'open-trailer', 'watched-latest']);
 
 const copied = ref(false);
 
@@ -194,6 +195,20 @@ const shareLink = async () => {
               </v-list-item>
             </v-list>
           </v-menu>
+
+          <!-- Catch-up Latest Episode Button (Series marked WATCHED with new aired episode) -->
+          <v-btn
+            v-if="hasNewEpisodeToCatchUp"
+            color="#FF528C"
+            variant="flat"
+            rounded="lg"
+            height="46"
+            class="px-5 font-weight-bold text-none"
+            @click="$emit('watched-latest')"
+          >
+            <v-icon start size="20">mdi-check-circle-outline</v-icon>
+            <span>{{ $t('episodes.watchedLatestEpisode') }}</span>
+          </v-btn>
 
           <!-- Trailer Button -->
           <v-btn

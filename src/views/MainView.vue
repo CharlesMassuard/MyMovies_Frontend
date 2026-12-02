@@ -3,12 +3,14 @@ import { ref, computed, onMounted, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import { useNotificationStore } from '../stores/notifications';
 import apiClient from '../api/client';
 import noPoster from '../assets/noPosterAvailable.webp';
 import AuthDialog from '../components/AuthDialog.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();
+const notifStore = useNotificationStore();
 const { t, locale } = useI18n();
 
 const mediaType = ref('all');
@@ -98,7 +100,35 @@ const filteredRecommendations = computed(() => {
 });
 
 const actionItems = computed(() => {
-  let items = userLibrary.value
+  const seen = new Set();
+  const result = [];
+
+  // 1. Watchlist-worthy notifications (New season/episode, TO_WATCH released, Favorite person new release)
+  notifStore.watchlistNotifications.forEach(n => {
+    if (!n.mediaId || !n.mediaType) return;
+    if (mediaType.value !== 'all' && n.mediaType !== mediaType.value) return;
+    const key = `${n.mediaType}-${n.mediaId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+
+    result.push({
+      id: n.mediaId,
+      type: n.mediaType,
+      status: n.type,
+      notifType: n.type,
+      hasNewEpisodes: n.type === 'NEW_SEASON' || n.type === 'NEW_EPISODE',
+      isNewSeason: n.type === 'NEW_SEASON',
+      latestEpisodeCode: n.episodeCode || null,
+      personName: n.personName || null,
+      data: {
+        title: n.title,
+        posterUrl: n.posterPath
+      }
+    });
+  });
+
+  // 2. Standard library items (WATCHING or WATCHED without rating)
+  let libItems = userLibrary.value
     .map(i => {
       const epInfo = i.type === 'serie' ? newEpisodesMap.value[i.id] : null;
       return {
@@ -108,15 +138,13 @@ const actionItems = computed(() => {
         latestEpisodeCode: epInfo?.latestEpisodeCode || null
       };
     })
-    .filter(i => {
-      return i.hasNewEpisodes || i.status === 'WATCHING' || (i.status === 'WATCHED' && !i.rating);
-    });
+    .filter(i => i.hasNewEpisodes || i.status === 'WATCHING' || (i.status === 'WATCHED' && !i.rating));
 
   if (mediaType.value !== 'all') {
-    items = items.filter(i => i.type === mediaType.value);
+    libItems = libItems.filter(i => i.type === mediaType.value);
   }
 
-  return items
+  libItems
     .sort((a, b) => {
       if (a.hasNewEpisodes && !b.hasNewEpisodes) return -1;
       if (b.hasNewEpisodes && !a.hasNewEpisodes) return 1;
@@ -124,7 +152,15 @@ const actionItems = computed(() => {
       if (b.status === 'WATCHING' && a.status !== 'WATCHING') return 1;
       return 0;
     })
-    .slice(0, 15);
+    .forEach(i => {
+      const key = `${i.type}-${i.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(i);
+      }
+    });
+
+  return result.slice(0, 15);
 });
 
 const formatShortDate = (dateStr) => {
@@ -267,7 +303,14 @@ const preloadSpotlightImages = () => {
 const loadAllData = async () => {
   try {
     loadingData.value = true;
-    await Promise.all([fetchSpotlight(), fetchMovies(), fetchSeries(), fetchGeneralRecommendations(), fetchUserLibrary()]);
+    await Promise.all([
+      fetchSpotlight(),
+      fetchMovies(),
+      fetchSeries(),
+      fetchGeneralRecommendations(),
+      fetchUserLibrary(),
+      notifStore.fetchNotifications()
+    ]);
     preloadSpotlightImages();
   } catch (error) {
     console.error('Erreur de chargement:', error);
@@ -528,6 +571,27 @@ onMounted(loadAllData);
                     >
                       <v-icon start icon="mdi-star-four-points" size="12"></v-icon>
                       {{ item.isNewSeason ? $t('home.newSeason') : $t('home.newEpisode') }}
+                    </v-chip>
+                    <v-chip
+                      v-else-if="item.notifType === 'WORK_RELEASED'"
+                      size="x-small"
+                      color="success"
+                      variant="flat"
+                      class="text-white font-weight-bold shadow-badge"
+                    >
+                      <v-icon start icon="mdi-movie-open-check-outline" size="12"></v-icon>
+                      {{ $t('notifications.workReleased') }}
+                    </v-chip>
+                    <v-chip
+                      v-else-if="item.notifType === 'FAVORITE_PERSON_RELEASE'"
+                      size="x-small"
+                      color="#8C52FF"
+                      variant="flat"
+                      class="text-white font-weight-bold shadow-badge"
+                      :title="item.personName"
+                    >
+                      <v-icon start icon="mdi-heart" size="12"></v-icon>
+                      {{ item.personName || $t('notifications.favRelease') }}
                     </v-chip>
                     <v-chip v-else size="x-small" :color="item.status === 'WATCHING' ? 'info' : 'success'" variant="flat" class="text-white font-weight-bold shadow-badge">
                       <v-icon start :icon="item.status === 'WATCHING' ? 'mdi-play-circle-outline' : 'mdi-star-outline'" size="12"></v-icon>

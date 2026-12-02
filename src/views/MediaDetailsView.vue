@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { useMediaDetails } from '../composables/useMediaDetails';
+import { updatePageMeta } from '../utils/seo';
 
 // Modales
 import ConfirmationDialog from '../components/ConfirmationDialog.vue';
@@ -64,6 +65,7 @@ const {
   selectedSeasonInfo,
   loadingSeason,
   activeSeasonNumber,
+  episodeProgressVersion,
   title,
   isReleased,
   statusBadge,
@@ -80,6 +82,7 @@ const {
   textButtonStatus,
   itemsStatus,
   displayRating,
+  hasNewEpisodeToCatchUp,
   checkAuth,
   fetchStatusUserMedia,
   fetchSeasonDetails,
@@ -88,6 +91,7 @@ const {
   confirmDelete,
   handleDateConfirm,
   saveRating,
+  markLatestEpisodeWatched,
   resetAndLoad
 } = useMediaDetails(mediaTypeRef, mediaId);
 
@@ -155,6 +159,19 @@ watch([isLoading, sections], async ([loading]) => {
   }
 });
 
+watch(
+  () => [title.value, details.value.overview, details.value.backdrop_path, details.value.poster_path],
+  ([newTitle, newOverview, backdrop, poster]) => {
+    if (!newTitle) return;
+    const img = backdrop
+      ? `https://image.tmdb.org/t/p/w1280${backdrop}`
+      : poster
+      ? `https://image.tmdb.org/t/p/w500${poster}`
+      : undefined;
+    updatePageMeta({ title: newTitle, description: newOverview, image: img });
+  }
+);
+
 watch([mediaId, mediaTypeRef], () => {
   activeSection.value = 'overview';
 });
@@ -194,6 +211,7 @@ onUnmounted(() => {
         :displayRating="displayRating"
         :showRatingButton="isReleased"
         :trailerKey="trailerKey"
+        :hasNewEpisodeToCatchUp="hasNewEpisodeToCatchUp"
         @main-click="handleMainButtonClick"
         @update-status="updateStatus"
         @open-rating="
@@ -202,6 +220,7 @@ onUnmounted(() => {
             : null
         "
         @open-trailer="openTrailerModal()"
+        @watched-latest="markLatestEpisodeWatched"
       />
 
       <!-- Sticky Anchor Navigation Bar -->
@@ -291,7 +310,10 @@ onUnmounted(() => {
             :seasonInfo="selectedSeasonInfo"
             :loading="loadingSeason"
             :serieId="mediaId"
+            :lastEpisodeToAir="details.last_episode_to_air"
+            :progressVersion="episodeProgressVersion"
             @close="selectedSeasonInfo = null; activeSeasonNumber = null"
+            @watched-latest-episode="hasNewEpisodeToCatchUp ? markLatestEpisodeWatched() : null"
           />
         </section>
 

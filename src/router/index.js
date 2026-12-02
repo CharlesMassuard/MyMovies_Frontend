@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import { updatePageMeta } from '../utils/seo';
 
 const routes = [
   {
@@ -108,6 +109,22 @@ router.beforeEach((to, from, next) => {
     next('/login');
   } else {
     next();
+  }
+});
+
+router.afterEach((to) => {
+  const routeTitles = {
+    main: null,
+    explore: 'Explorer',
+    search: 'Recherche',
+    library: 'Ma Bibliothèque',
+    profil: 'Mon Profil',
+    legalNotice: 'Mentions légales',
+    privacyPolicy: 'Politique de confidentialité',
+    login: 'Connexion'
+  };
+  if (to.name in routeTitles) {
+    updatePageMeta({ title: routeTitles[to.name] });
   }
 });
 
