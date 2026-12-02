@@ -6,6 +6,7 @@ import { useRouter, useRoute } from 'vue-router';
 import apiClient from '../api/client';
 import noPoster from '../assets/noPosterAvailable.webp';
 import ConfirmationDialog from '../components/ConfirmationDialog.vue';
+import NotificationBell from '../components/NotificationBell.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -431,6 +432,9 @@ const returnMain = () => {
           </transition>
         </div>
 
+        <!-- Notifications Bell (Authenticated) -->
+        <NotificationBell v-if="authStore.isAuthenticated" />
+
         <!-- User / Login -->
         <div class="header-right">
           <v-menu
@@ -501,7 +505,8 @@ const returnMain = () => {
   top: 0;
   left: 0;
   right: 0;
-  height: 68px;
+  height: calc(68px + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
   z-index: 1005;
   transition: background 0.3s ease, backdrop-filter 0.3s ease, box-shadow 0.3s ease;
 }

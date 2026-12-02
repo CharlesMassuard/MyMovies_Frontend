@@ -8,12 +8,28 @@ const { t } = useI18n();
 const props = defineProps({
   seasonInfo: Object,
   loading: Boolean,
-  serieId: [String, Number]
+  serieId: [String, Number],
+  lastEpisodeToAir: Object,
+  progressVersion: { type: Number, default: 0 }
 });
 
-defineEmits(['close']);
+const emit = defineEmits(['close', 'watched-latest-episode']);
 
 const watchedEpisodes = ref([]);
+
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const isEpisodeReleased = (episode) => {
+  if (!episode?.air_date) return false;
+  return episode.air_date <= todayIso();
+};
+
+const releasedEpisodes = computed(() =>
+  (props.seasonInfo?.episodes || []).filter(isEpisodeReleased)
+);
 
 const storageKey = computed(() => {
   if (!props.serieId || !props.seasonInfo) return null;
@@ -40,37 +56,54 @@ const saveWatched = () => {
 
 const isEpisodeWatched = (epNum) => watchedEpisodes.value.includes(epNum);
 
-const toggleEpisode = (epNum) => {
+const isLatestAiredEpisode = (episode) => {
+  if (!props.lastEpisodeToAir || !episode) return false;
+  return (
+    props.lastEpisodeToAir.season_number === episode.season_number &&
+    props.lastEpisodeToAir.episode_number === episode.episode_number
+  );
+};
+
+const toggleEpisode = (episode) => {
+  if (!isEpisodeReleased(episode)) return;
+  const epNum = episode.episode_number;
   if (isEpisodeWatched(epNum)) {
     watchedEpisodes.value = watchedEpisodes.value.filter(n => n !== epNum);
   } else {
     watchedEpisodes.value = [...watchedEpisodes.value, epNum];
+    if (isLatestAiredEpisode(episode)) {
+      emit('watched-latest-episode');
+    }
   }
   saveWatched();
 };
 
 const allWatched = computed(() => {
-  const total = props.seasonInfo?.episodes?.length || 0;
-  return total > 0 && watchedEpisodes.value.length >= total;
+  const released = releasedEpisodes.value;
+  return released.length > 0 && released.every(e => watchedEpisodes.value.includes(e.episode_number));
 });
 
 const progressPercent = computed(() => {
-  const total = props.seasonInfo?.episodes?.length || 0;
+  const total = releasedEpisodes.value.length;
   if (total === 0) return 0;
-  return Math.round((watchedEpisodes.value.length / total) * 100);
+  const watchedReleased = releasedEpisodes.value.filter(e => watchedEpisodes.value.includes(e.episode_number)).length;
+  return Math.round((watchedReleased / total) * 100);
 });
 
 const toggleAllSeason = () => {
-  const eps = props.seasonInfo?.episodes || [];
+  const released = releasedEpisodes.value;
   if (allWatched.value) {
     watchedEpisodes.value = [];
   } else {
-    watchedEpisodes.value = eps.map(e => e.episode_number);
+    watchedEpisodes.value = released.map(e => e.episode_number);
+    if (released.some(isLatestAiredEpisode)) {
+      emit('watched-latest-episode');
+    }
   }
   saveWatched();
 };
 
-watch(() => props.seasonInfo, loadWatched, { immediate: true });
+watch([() => props.seasonInfo, () => props.progressVersion], loadWatched, { immediate: true });
 
 const formatDate = (dateString) => {
   if (!dateString) return t('common.unknownDate');
@@ -160,7 +193,9 @@ const translateEpisodeType = (type) => {
                       :color="isEpisodeWatched(episode.episode_number) ? 'success' : 'grey'"
                       variant="text"
                       density="compact"
-                      @click="toggleEpisode(episode.episode_number)"
+                      :disabled="!isEpisodeReleased(episode)"
+                      v-tooltip="!isEpisodeReleased(episode) ? $t('episodes.notReleasedYet') : undefined"
+                      @click="toggleEpisode(episode)"
                     />
                     <h4 class="text-h6 font-weight-bold" style="line-height: 1.2;">
                       <span class="text-primary mr-2">{{ formatEpisodeNumber(episode.season_number, episode.episode_number) }}</span>

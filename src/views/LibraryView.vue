@@ -80,15 +80,34 @@
 
     //Filtrage-et-tri
     const filteredLibrary = computed(() => {
-        let result = [...userLibrary.value];
+        let base = [...userLibrary.value];
         
         if (currentType.value !== 'all') {
-            result = result.filter(item => item.type === currentType.value);
+            base = base.filter(item => item.type === currentType.value);
         }
         
         if (currentStatus.value !== 'all') {
-            result = result.filter(item => item.status === currentStatus.value);
+            base = base.filter(item => item.status === currentStatus.value);
         }
+
+        // Lors d'un tri par date de visionnage ou activité récente, on affiche aussi chaque revisionnage à sa date
+        let result = [];
+        const includeRewatches = currentSort.value === 'viewed_desc' || currentSort.value === 'recent_desc';
+        base.forEach(item => {
+            result.push({ ...item, entryKey: `${item.type}-${item.data.id}-main` });
+            if (includeRewatches && Array.isArray(item.watchHistories) && item.watchHistories.length > 0) {
+                item.watchHistories.forEach((h, idx) => {
+                    if (!h.dateViewed) return;
+                    result.push({
+                        ...item,
+                        dateViewed: h.dateViewed,
+                        rating: h.rating > 0 ? h.rating : item.rating,
+                        isRewatch: true,
+                        entryKey: `${item.type}-${item.data.id}-h-${h.id || idx}`
+                    });
+                });
+            }
+        });
         
         result.sort((a, b) => {
             switch (currentSort.value) {
@@ -97,7 +116,10 @@
                 case 'viewed_desc': {
                     const tA = getTimestamp(a, currentSort.value);
                     const tB = getTimestamp(b, currentSort.value);
-                    return tB - tA;
+                    if (tA !== tB) return tB - tA;
+                    const addedA = a.dateAdded ? new Date(a.dateAdded).getTime() : 0;
+                    const addedB = b.dateAdded ? new Date(b.dateAdded).getTime() : 0;
+                    return addedB - addedA;
                 }
                 case 'rating_desc':
                     return (b.rating || 0) - (a.rating || 0);
@@ -148,7 +170,15 @@
                 group = { title: groupTitle, items: [] };
                 groups.push(group);
             }
-            group.items.push(item);
+
+            const existingInMonth = group.items.find(
+                existing => existing.type === item.type && existing.data.id === item.data.id
+            );
+            if (existingInMonth) {
+                existingInMonth.monthWatchCount = (existingInMonth.monthWatchCount || 1) + 1;
+            } else {
+                group.items.push({ ...item, monthWatchCount: 1 });
+            }
         });
 
         return groups;
@@ -242,7 +272,7 @@
         <v-row>
           <v-col
             v-for="item in group.items"
-            :key="`${item.type}-${item.data.id}`"
+            :key="item.entryKey || `${item.type}-${item.data.id}`"
             cols="6" sm="4" md="3" lg="2" xl="2"
           >
             <div class="card-container">
@@ -259,6 +289,13 @@
                     cover
                     class="movie-img"
                   ></v-img>
+
+                  <!--Badge-Supérieur-Gauche-(visionnages-multiples-dans-le-mois)-->
+                  <div v-if="item.monthWatchCount > 1" class="badge-container-top-left">
+                    <v-chip size="x-small" variant="flat" color="#FF528C" class="text-white font-weight-bold shadow-badge">
+                      x{{ item.monthWatchCount }}
+                    </v-chip>
+                  </div>
 
                   <!--Badge-Supérieur-->
                   <div v-if="currentType === 'all'" class="badge-container-top">
@@ -370,6 +407,14 @@
         position: absolute;
         top: 12px;
         right: 12px;
+        z-index: 10;
+        pointer-events: none;
+    }
+
+    .badge-container-top-left {
+        position: absolute;
+        top: 12px;
+        left: 12px;
         z-index: 10;
         pointer-events: none;
     }
