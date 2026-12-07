@@ -5,6 +5,7 @@ defineProps({
   backdropPath: String,
   posterPath: String,
   logoPath: String,
+  logoDimensions: { type: Object, default: () => ({ width: 320, height: 96 }) },
   title: { type: String, default: '' },
   isMovie: { type: Boolean, default: true },
   periodYears: { type: String, default: '' },
@@ -47,17 +48,26 @@ const shareLink = async () => {
 
 <template>
   <section class="media-hero">
-    <!-- Full-bleed Backdrop -->
-    <div
+    <!-- Full-bleed Backdrop (real responsive <img> with fetchpriority="high" for fast LCP) -->
+    <img
+      v-if="backdropPath || posterPath"
       class="hero-backdrop"
-      :style="
+      :src="
         backdropPath
-          ? { backgroundImage: `url(https://image.tmdb.org/t/p/original${backdropPath})` }
-          : posterPath
-          ? { backgroundImage: `url(https://image.tmdb.org/t/p/original${posterPath})` }
-          : {}
+          ? `https://image.tmdb.org/t/p/w1280${backdropPath}`
+          : `https://image.tmdb.org/t/p/w780${posterPath}`
       "
-    ></div>
+      :srcset="
+        backdropPath
+          ? `https://image.tmdb.org/t/p/w780${backdropPath} 780w, https://image.tmdb.org/t/p/w1280${backdropPath} 1280w`
+          : undefined
+      "
+      sizes="100vw"
+      :alt="title"
+      fetchpriority="high"
+      loading="eager"
+      decoding="sync"
+    />
 
     <!-- Gradients & Bottom Blur Fade -->
     <div class="hero-gradient-left"></div>
@@ -97,8 +107,12 @@ const shareLink = async () => {
           <img
             v-if="logoPath"
             :src="`https://image.tmdb.org/t/p/w500${logoPath}`"
+            :width="logoDimensions.width"
+            :height="logoDimensions.height"
             :alt="title"
             class="hero-logo"
+            loading="eager"
+            decoding="async"
           />
           <h1 v-else class="hero-title-text">{{ title }}</h1>
         </div>
@@ -160,11 +174,11 @@ const shareLink = async () => {
             <template v-slot:activator="{ props }">
               <v-btn
                 v-bind="props"
-                color="#8C52FF"
+                color="#7030F0"
                 variant="flat"
                 rounded="lg"
                 height="46"
-                class="px-6 font-weight-bold text-none hero-primary-btn"
+                class="px-6 font-weight-bold text-none text-white hero-primary-btn"
                 @click="$emit('main-click')"
               >
                 <v-icon start size="20">{{ textButtonStatus[statusUserMedia].icon }}</v-icon>
@@ -270,8 +284,10 @@ const shareLink = async () => {
 .hero-backdrop {
   position: absolute;
   inset: 0;
-  background-size: cover;
-  background-position: center 20%;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
   transform: scale(1.02);
   z-index: 0;
 }
@@ -368,10 +384,17 @@ const shareLink = async () => {
   display: inline-block;
 }
 
+.hero-title-area {
+  min-height: 84px;
+  display: flex;
+  align-items: flex-end;
+}
+
 .hero-logo {
   max-height: 115px;
   max-width: min(440px, 85vw);
   width: auto;
+  height: auto;
   object-fit: contain;
   display: block;
   filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.55));

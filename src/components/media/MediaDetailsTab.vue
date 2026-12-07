@@ -84,6 +84,10 @@ const infoItems = computed(() => {
               v-if="company.logo_path"
               :src="`https://image.tmdb.org/t/p/w92${company.logo_path}`"
               :alt="company.name"
+              width="60"
+              height="20"
+              loading="lazy"
+              decoding="async"
               class="company-logo"
             />
             <span class="text-body-2 font-weight-medium">{{ company.name }}</span>
@@ -146,6 +150,7 @@ const infoItems = computed(() => {
 
 .company-logo {
   height: 20px;
+  width: auto;
   max-width: 60px;
   object-fit: contain;
   background: white;

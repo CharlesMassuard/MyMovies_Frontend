@@ -137,7 +137,11 @@ const metadataRows = computed(() => {
             :src="`https://image.tmdb.org/t/p/w92${net.logo_path}`"
             :alt="net.name"
             :title="net.name"
-            style="height: 20px; max-width: 100px; object-fit: contain; display: block;"
+            width="56"
+            height="20"
+            loading="lazy"
+            decoding="async"
+            style="height: 20px; width: auto; max-width: 100px; object-fit: contain; display: block;"
           />
           <span v-else class="text-caption text-black font-weight-bold">{{ net.name }}</span>
         </div>

@@ -70,6 +70,7 @@ const {
   isReleased,
   statusBadge,
   logoPath,
+  logoDimensions,
   certification,
   directors,
   writers,
@@ -193,6 +194,7 @@ onUnmounted(() => {
         :backdropPath="details.backdrop_path"
         :posterPath="details.poster_path"
         :logoPath="logoPath"
+        :logoDimensions="logoDimensions"
         :title="title"
         :isMovie="isMovie"
         :periodYears="periodYears"

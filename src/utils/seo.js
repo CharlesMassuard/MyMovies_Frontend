@@ -14,18 +14,30 @@ const setMeta = (attr, key, content) => {
   el.setAttribute('content', content);
 };
 
+export const updateCanonical = (href) => {
+  if (!href) return;
+  let link = document.querySelector('link[rel="canonical"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.setAttribute('rel', 'canonical');
+    document.head.appendChild(link);
+  }
+  link.setAttribute('href', href);
+};
+
 export function updatePageMeta({ title, description, image, url } = {}) {
   const fullTitle = title ? `${title} · MyMovies` : DEFAULT_TITLE;
   const desc = description || DEFAULT_DESCRIPTION;
   const img = image || DEFAULT_IMAGE;
-  const pageUrl = url || window.location.href;
+  const canonicalUrl = url || `${window.location.origin}${window.location.pathname}`;
 
   document.title = fullTitle;
+  updateCanonical(canonicalUrl);
   setMeta('name', 'description', desc);
   setMeta('property', 'og:title', fullTitle);
   setMeta('property', 'og:description', desc);
   setMeta('property', 'og:image', img);
-  setMeta('property', 'og:url', pageUrl);
+  setMeta('property', 'og:url', canonicalUrl);
   setMeta('name', 'twitter:title', fullTitle);
   setMeta('name', 'twitter:description', desc);
   setMeta('name', 'twitter:image', img);

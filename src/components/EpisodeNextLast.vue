@@ -37,12 +37,12 @@ const translateEpisodeType = (type) => {
       <v-col cols="12" md="6" v-if="lastEpisode">
         <v-card class="pa-5 rounded-xl elevation-2 h-100 d-flex flex-column">
           <div class="d-flex align-center justify-space-between mb-3 flex-wrap ga-2">
-            <span class="text-overline text-grey-darken-1 text-no-wrap flex-shrink-0">{{ $t('media.lastEpisode') }}</span>
+            <span class="text-overline text-medium-emphasis text-no-wrap flex-shrink-0">{{ $t('media.lastEpisode') }}</span>
             <div class="d-flex align-center ga-2">
-              <v-chip v-if="translateEpisodeType(lastEpisode.episode_type)" size="small" color="error" variant="flat" class="font-weight-bold">
+              <v-chip v-if="translateEpisodeType(lastEpisode.episode_type)" size="small" color="#B91C1C" variant="flat" class="text-white font-weight-bold">
                 {{ translateEpisodeType(lastEpisode.episode_type) }}
               </v-chip>
-              <v-chip size="small" color="primary" class="text-white font-weight-bold">
+              <v-chip size="small" color="#7030F0" variant="flat" class="text-white font-weight-bold">
                 {{ formatDate(lastEpisode.air_date) }}
               </v-chip>
             </div>
@@ -67,10 +67,10 @@ const translateEpisodeType = (type) => {
           <div class="d-flex align-center justify-space-between mb-3 flex-wrap ga-2">
             <span class="text-overline text-primary font-weight-bold text-no-wrap flex-shrink-0">{{ $t('media.nextEpisode') }}</span>
             <div class="d-flex align-center ga-2">
-              <v-chip v-if="translateEpisodeType(nextEpisode.episode_type)" size="small" color="error" variant="flat" class="font-weight-bold">
+              <v-chip v-if="translateEpisodeType(nextEpisode.episode_type)" size="small" color="#B91C1C" variant="flat" class="text-white font-weight-bold">
                 {{ translateEpisodeType(nextEpisode.episode_type) }}
               </v-chip>
-              <v-chip size="small" color="success" class="text-white font-weight-bold">
+              <v-chip size="small" color="#15803D" variant="flat" class="text-white font-weight-bold">
                 {{ formatDate(nextEpisode.air_date) }}
               </v-chip>
             </div>

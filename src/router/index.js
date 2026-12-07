@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
-import { updatePageMeta } from '../utils/seo';
+import { updatePageMeta, updateCanonical } from '../utils/seo';
 import MainView from '../views/MainView.vue';
 
 const routes = [
@@ -132,7 +132,9 @@ router.afterEach((to) => {
     login: 'Connexion'
   };
   if (to.name in routeTitles) {
-    updatePageMeta({ title: routeTitles[to.name] });
+    updatePageMeta({ title: routeTitles[to.name], url: `${window.location.origin}${to.path}` });
+  } else {
+    updateCanonical(`${window.location.origin}${to.path}`);
   }
 });
 
