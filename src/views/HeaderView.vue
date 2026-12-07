@@ -524,7 +524,7 @@ const returnMain = () => {
   height: var(--header-total-height, 68px);
   padding-top: var(--safe-top, 0px);
   z-index: 1005;
-  transition: background 0.3s ease, backdrop-filter 0.3s ease, box-shadow 0.3s ease;
+  transition: background-color 0.25s ease;
 }
 
 .header-transparent {
@@ -579,6 +579,9 @@ const returnMain = () => {
 
 .logo {
   height: 42px;
+  width: auto;
+  display: block;
+  object-fit: contain;
   cursor: pointer;
   transition: transform 0.2s ease;
 }
@@ -920,6 +923,7 @@ const returnMain = () => {
   }
   .logo {
     height: 28px;
+    width: auto;
   }
   .header-right-group {
     gap: 8px;
@@ -931,8 +935,12 @@ const returnMain = () => {
     min-width: 0;
   }
   .search-pill {
-    height: 36px;
+    height: 38px;
     padding: 0 10px;
+  }
+  /* Prevent iOS Safari auto-zoom on input focus (requires >= 16px) */
+  .search-input {
+    font-size: 16px;
   }
   .search-dropdown {
     position: fixed;

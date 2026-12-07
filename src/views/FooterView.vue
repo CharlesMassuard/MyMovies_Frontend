@@ -61,7 +61,7 @@ const activeLogo = computed(() =>
               src="../assets/tmdbLogo.svg"
               alt="TMDB"
               width="115"
-              height="15"
+              height="49"
               class="tmdb-logo mb-2"
             />
             <p class="tmdb-notice mb-0">
@@ -98,8 +98,9 @@ const activeLogo = computed(() =>
 }
 
 .footer-logo {
-  max-width: 155px;
-  height: auto;
+  width: 155px;
+  height: 54px;
+  object-fit: contain;
   display: block;
 }
 
@@ -154,8 +155,8 @@ const activeLogo = computed(() =>
 }
 
 .tmdb-logo {
-  max-width: 115px;
-  height: auto;
+  width: 115px;
+  height: 49px;
   display: block;
 }
 
