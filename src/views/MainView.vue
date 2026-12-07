@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
@@ -16,10 +16,12 @@ const { t, locale } = useI18n();
 const mediaType = ref('all');
 const loadingSpotlight = ref(true);
 const loadingCarousels = ref(true);
+const activeSpotlightIdx = ref(0);
+const slideDirection = ref('next');
+let spotlightTimer = null;
 
-const posterSrc = (path) => (path ? `https://image.tmdb.org/t/p/w342${path}` : noPoster);
-const posterSrcset = (path) =>
-  path ? `https://image.tmdb.org/t/p/w185${path} 185w, https://image.tmdb.org/t/p/w342${path} 342w` : undefined;
+// Compact 150x225 cards use w185 (~12-18 KiB vs ~55 KiB for w342 on Mobile 4G)
+const posterSrc = (path) => (path ? `https://image.tmdb.org/t/p/w185${path}` : noPoster);
 
 const getLogoDimensions = (item) => {
   const logoObj = item.images?.logos?.[0];
@@ -27,11 +29,11 @@ const getLogoDimensions = (item) => {
   const rawH = item.logoHeight || logoObj?.height || 0;
   if (rawW > 0 && rawH > 0) {
     const ratio = rawW / rawH;
-    const h = Math.min(110, Math.round(400 / ratio));
+    const h = Math.min(110, Math.round(440 / ratio));
     const w = Math.min(440, Math.round(h * ratio));
     return { width: w, height: h };
   }
-  return { width: 380, height: 72 };
+  return { width: 380, height: 76 };
 };
 
 const dayTrendingMovies = ref([]);
@@ -58,12 +60,10 @@ const sliderInTheater = ref(null);
 const sliderUpcoming = ref(null);
 const sliderRecommendations = ref(null);
 
-const scroll = (sliderRef, direction) => {
-  if (!sliderRef || !sliderRef.$el) return;
-  const el = sliderRef.$el.querySelector('.v-slide-group__container');
-  if (!el) return;
+const scroll = (sliderEl, direction) => {
+  if (!sliderEl) return;
   const scrollAmount = 600;
-  el.scrollBy({ left: direction === 'next' ? scrollAmount : -scrollAmount, behavior: 'smooth' });
+  sliderEl.scrollBy({ left: direction === 'next' ? scrollAmount : -scrollAmount, behavior: 'smooth' });
 };
 
 const date = new Date();
@@ -82,6 +82,36 @@ const spotlightItems = computed(() => {
   const combined = [...dayTrendingMovies.value, ...dayTrendingSeries.value];
   return combined.sort((a, b) => b.popularity - a.popularity).slice(0, 8);
 });
+
+const activeSpotlight = computed(() => {
+  const list = spotlightItems.value;
+  if (list.length === 0) return null;
+  return list[activeSpotlightIdx.value % list.length];
+});
+
+const startSpotlightCycle = () => {
+  clearInterval(spotlightTimer);
+  spotlightTimer = setInterval(() => {
+    if (spotlightItems.value.length > 1) {
+      slideDirection.value = 'next';
+      activeSpotlightIdx.value = (activeSpotlightIdx.value + 1) % spotlightItems.value.length;
+    }
+  }, 9000);
+};
+
+const stepSpotlight = (delta) => {
+  const len = spotlightItems.value.length;
+  if (len <= 1) return;
+  slideDirection.value = delta >= 0 ? 'next' : 'prev';
+  activeSpotlightIdx.value = (activeSpotlightIdx.value + delta + len) % len;
+  startSpotlightCycle();
+};
+
+const goToSpotlight = (idx) => {
+  slideDirection.value = idx >= activeSpotlightIdx.value ? 'next' : 'prev';
+  activeSpotlightIdx.value = idx;
+  startSpotlightCycle();
+};
 
 const currentTrending = computed(() => {
   if (mediaType.value === 'movie') return [...dayTrendingMovies.value].sort((a, b) => b.popularity - a.popularity);
@@ -121,7 +151,6 @@ const actionItems = computed(() => {
   const seen = new Set();
   const result = [];
 
-  // 1. Watchlist-worthy notifications (New season/episode, TO_WATCH released, Favorite person new release)
   notifStore.watchlistNotifications.forEach(n => {
     if (!n.mediaId || !n.mediaType) return;
     if (mediaType.value !== 'all' && n.mediaType !== mediaType.value) return;
@@ -145,7 +174,6 @@ const actionItems = computed(() => {
     });
   });
 
-  // 2. Standard library items (WATCHING or WATCHED without rating)
   let libItems = userLibrary.value
     .map(i => {
       const epInfo = i.type === 'serie' ? newEpisodesMap.value[i.id] : null;
@@ -223,6 +251,7 @@ const fetchSpotlight = async () => {
   try {
     const res = await apiClient.get('/movies/spotlight');
     backendSpotlight.value = Array.isArray(res.data) ? res.data : [];
+    startSpotlightCycle();
   } catch (e) {
     console.error('Error fetching spotlight:', e);
   } finally {
@@ -263,9 +292,8 @@ const fetchGeneralRecommendations = async (forceRefresh = false) => {
       params: { forceRefresh }
     });
     generalRecommendations.value = response.data;
-    if (forceRefresh && sliderRecommendations.value?.$el) {
-      const el = sliderRecommendations.value.$el.querySelector('.v-slide-group__container');
-      if (el) el.scrollTo({ left: 0, behavior: 'smooth' });
+    if (forceRefresh && sliderRecommendations.value) {
+      sliderRecommendations.value.scrollTo({ left: 0, behavior: 'smooth' });
     }
   } catch (e) {
     console.error(e);
@@ -309,14 +337,12 @@ const markSerieAsWatching = async (item, event) => {
   }
 };
 
-const loadAllData = async () => {
+const loadAllData = () => {
   loadingSpotlight.value = true;
   loadingCarousels.value = true;
 
-  // Fire Spotlight immediately & independently so Hero LCP renders without waiting for all carousels
   fetchSpotlight();
 
-  // Load public catalog carousels in parallel
   Promise.all([fetchMovies(), fetchSeries()])
     .catch(error => console.error('Erreur de chargement:', error))
     .finally(() => {
@@ -324,7 +350,6 @@ const loadAllData = async () => {
       loadingSpotlight.value = false;
     });
 
-  // Load authenticated user sections independently without blocking initial paint
   if (localStorage.getItem('user_token')) {
     fetchGeneralRecommendations();
     fetchUserLibrary();
@@ -339,20 +364,20 @@ const getStatusInfo = (item) => {
   const libItem = userLibrary.value.find(i => i.id === item.id && i.type === type);
 
   if (!libItem) {
-    return { icon: 'mdi-plus', text: t('home.added'), btnColor: 'white', isOutlined: true, hasStatus: false };
+    return { icon: 'mdi-plus', text: t('home.added'), btnClass: 'qa-btn-outlined', hasStatus: false };
   }
 
   switch (libItem.status) {
     case 'TO_WATCH':
-      return { icon: 'mdi-clock-outline', text: t('home.toWatch'), btnColor: 'white', isOutlined: false, hasStatus: true };
+      return { icon: 'mdi-clock-outline', text: t('home.toWatch'), btnClass: 'qa-btn-white', hasStatus: true };
     case 'WATCHING':
-      return { icon: 'mdi-play-circle-outline', text: t('home.watching'), btnColor: 'info', isOutlined: false, hasStatus: true };
+      return { icon: 'mdi-play-circle-outline', text: t('home.watching'), btnClass: 'qa-btn-info', hasStatus: true };
     case 'WATCHED':
-      return { icon: 'mdi-check-all', text: t('home.watched'), btnColor: 'success', isOutlined: false, hasStatus: true };
+      return { icon: 'mdi-check-all', text: t('home.watched'), btnClass: 'qa-btn-success', hasStatus: true };
     case 'DROPPED':
-      return { icon: 'mdi-thumb-down-outline', text: t('common.dropped'), btnColor: 'error', isOutlined: false, hasStatus: true };
+      return { icon: 'mdi-thumb-down-outline', text: t('common.dropped'), btnClass: 'qa-btn-error', hasStatus: true };
     default:
-      return { icon: 'mdi-plus', text: t('home.added'), btnColor: 'white', isOutlined: true, hasStatus: false };
+      return { icon: 'mdi-plus', text: t('home.added'), btnClass: 'qa-btn-outlined', hasStatus: false };
   }
 };
 
@@ -389,524 +414,653 @@ watch(mediaType, async () => {
     sliderInTheater.value,
     sliderUpcoming.value,
     sliderRecommendations.value
-  ].forEach(slider => {
-    if (slider?.$el) {
-      const el = slider.$el.querySelector('.v-slide-group__container');
-      if (el) el.scrollTo({ left: 0, behavior: 'smooth' });
-    }
+  ].forEach(el => {
+    if (el) el.scrollTo({ left: 0, behavior: 'smooth' });
   });
 });
 
 onMounted(loadAllData);
+onUnmounted(() => clearInterval(spotlightTimer));
 </script>
 
 <template>
-  <v-container fluid class="pa-0" style="overflow-x: hidden;">
-    <!-- Spotlight Hero (loads independently for optimal LCP & zero CLS) -->
-    <div v-if="loadingSpotlight && spotlightItems.length === 0" class="hero-skeleton mb-6">
-      <v-container class="spotlight-content-container">
+  <div class="main-page">
+    <!-- Spotlight Hero (lightweight single-active-slide fade for instant LCP & zero CLS) -->
+    <div v-if="loadingSpotlight && !activeSpotlight" class="hero-skeleton mb-6">
+      <div class="spotlight-content-container">
         <div class="spotlight-inner">
           <div class="d-flex ga-2 mb-4">
-            <v-skeleton-loader type="chip" width="90" class="bg-transparent" />
-            <v-skeleton-loader type="chip" width="70" class="bg-transparent" />
-            <v-skeleton-loader type="chip" width="100" class="bg-transparent" />
+            <span class="skel-pill" style="width: 90px;"></span>
+            <span class="skel-pill" style="width: 68px;"></span>
+            <span class="skel-pill" style="width: 82px;"></span>
           </div>
-          <v-skeleton-loader type="heading" width="380" class="mb-4 bg-transparent" />
-          <v-skeleton-loader type="text" width="280" class="mb-4 bg-transparent" />
-          <v-skeleton-loader type="paragraph" width="520" class="mb-6 bg-transparent" />
+          <div class="skel-line mb-4" style="width: 320px; height: 42px;"></div>
+          <div class="skel-line mb-3" style="width: 240px; height: 18px;"></div>
+          <div class="skel-line mb-6" style="width: min(500px, 85vw); height: 54px;"></div>
           <div class="d-flex ga-3">
-            <v-skeleton-loader type="button" width="150" height="46" class="rounded-lg bg-transparent" />
-            <v-skeleton-loader type="button" width="180" height="46" class="rounded-lg bg-transparent" />
+            <span class="skel-btn" style="width: 140px;"></span>
+            <span class="skel-btn" style="width: 170px;"></span>
           </div>
         </div>
-      </v-container>
+      </div>
     </div>
 
-    <section v-else-if="spotlightItems.length > 0" class="hero-spotlight-wrapper mb-6">
-      <v-carousel
-        cycle
-        interval="9000"
-        height="100%"
-        hide-delimiter-background
-        show-arrows="hover"
-        transition="fade-transition"
-        reverse-transition="fade-transition"
-        class="spotlight-carousel"
-      >
-        <v-carousel-item
-          v-for="(item, idx) in spotlightItems"
-          :key="`spotlight-${item.media_type}-${item.id}`"
+    <section v-else-if="activeSpotlight" class="hero-spotlight-wrapper mb-6">
+      <transition :name="slideDirection === 'next' ? 'spotlight-next' : 'spotlight-prev'">
+        <div
+          :key="`slide-${activeSpotlight.media_type}-${activeSpotlight.id}`"
+          class="spotlight-slide"
+          @click="router.push(`/${activeSpotlight.media_type}/${activeSpotlight.id}`)"
         >
-          <div class="spotlight-slide" @click="router.push(`/${item.media_type}/${item.id}`)">
-            <img
-              class="spotlight-backdrop"
-              :src="
-                item.backdrop_path
-                  ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}`
-                  : item.poster_path
-                  ? `https://image.tmdb.org/t/p/w500${item.poster_path}`
-                  : noPoster
-              "
-              :srcset="
-                item.backdrop_path
-                  ? `https://image.tmdb.org/t/p/w780${item.backdrop_path} 780w, https://image.tmdb.org/t/p/w1280${item.backdrop_path} 1280w`
-                  : undefined
-              "
-              sizes="100vw"
-              :alt="item.title || item.name"
-              :fetchpriority="idx === 0 ? 'high' : 'low'"
-              :loading="idx === 0 ? 'eager' : 'lazy'"
-              :decoding="idx === 0 ? 'sync' : 'async'"
-            />
-            <div class="spotlight-grad-left"></div>
-            <div class="spotlight-grad-bottom"></div>
-            <div class="spotlight-bottom-blur"></div>
+          <img
+            class="spotlight-backdrop"
+            :src="
+              activeSpotlight.backdrop_path
+                ? `https://image.tmdb.org/t/p/w1280${activeSpotlight.backdrop_path}`
+                : activeSpotlight.poster_path
+                ? `https://image.tmdb.org/t/p/w500${activeSpotlight.poster_path}`
+                : noPoster
+            "
+            :srcset="
+              activeSpotlight.backdrop_path
+                ? `https://image.tmdb.org/t/p/w780${activeSpotlight.backdrop_path} 780w, https://image.tmdb.org/t/p/w1280${activeSpotlight.backdrop_path} 1280w`
+                : undefined
+            "
+            sizes="100vw"
+            :alt="activeSpotlight.title || activeSpotlight.name"
+            fetchpriority="high"
+            loading="eager"
+            decoding="sync"
+          />
+          <div class="spotlight-grad-left"></div>
+          <div class="spotlight-grad-bottom"></div>
+          <div class="spotlight-bottom-blur"></div>
 
-            <v-container class="spotlight-content-container">
-              <div class="spotlight-inner">
-                <div class="d-flex align-center flex-wrap ga-2 mb-4">
-                  <span class="featured-pill">{{ $t('home.featured') }}</span>
-                  <span class="meta-pill">
-                    {{ item.media_type === 'serie' ? $t('common.series').toUpperCase() : $t('common.movie').toUpperCase() }}
-                  </span>
-                  <span v-if="item.releaseYear || item.release_date || item.first_air_date" class="meta-pill">
-                    {{ item.releaseYear || (item.release_date || item.first_air_date).split('-')[0] }}
-                  </span>
-                  <span v-if="item.vote_average > 0" class="meta-pill meta-pill-score">
-                    <v-icon size="14" color="#fbbf24" class="mr-1">mdi-star</v-icon>
-                    {{ (Math.round(item.vote_average * 10) / 10).toFixed(1).replace('.', ',') }} {{ $t('common.tmdb') }}
-                  </span>
-                </div>
-
-                <div class="mb-3">
-                  <img
-                    v-if="item.logoPath"
-                    :src="`https://image.tmdb.org/t/p/w300${item.logoPath}`"
-                    :srcset="`https://image.tmdb.org/t/p/w300${item.logoPath} 300w, https://image.tmdb.org/t/p/w500${item.logoPath} 500w`"
-                    sizes="(max-width: 600px) 300px, 440px"
-                    :width="getLogoDimensions(item).width"
-                    :height="getLogoDimensions(item).height"
-                    :alt="item.title || item.name"
-                    class="spotlight-logo"
-                    :loading="idx === 0 ? 'eager' : 'lazy'"
-                    decoding="async"
-                  />
-                  <h1 v-else class="spotlight-title">
-                    {{ item.title || item.name }}
-                  </h1>
-                </div>
-
-                <p v-if="formatSpotlightMeta(item)" class="spotlight-meta mb-3">
-                  {{ formatSpotlightMeta(item) }}
-                </p>
-
-                <p class="spotlight-overview mb-6">
-                  {{ item.overview || $t('common.noDescription') }}
-                </p>
-
-                <div class="d-flex align-center flex-wrap ga-3">
-                  <v-btn
-                    color="#7030F0"
-                    variant="flat"
-                    rounded="lg"
-                    height="46"
-                    class="px-6 font-weight-bold text-none text-white spotlight-primary-btn"
-                    @click.stop="router.push(`/${item.media_type}/${item.id}`)"
-                  >
-                    <v-icon start size="20">mdi-information-outline</v-icon>
-                    {{ $t('common.details') }}
-                  </v-btn>
-
-                  <v-btn
-                    variant="flat"
-                    rounded="lg"
-                    height="46"
-                    class="px-5 font-weight-semibold text-none spotlight-glass-btn"
-                    @click.stop="addToWatchlist(item, $event)"
-                  >
-                    <v-icon start size="20">{{ getStatusInfo(item).icon }}</v-icon>
-                    <span>{{ getStatusInfo(item).text }}</span>
-                  </v-btn>
-                </div>
+          <div class="spotlight-content-container">
+            <div class="spotlight-inner">
+              <div class="d-flex align-center flex-wrap ga-2 mb-4">
+                <span class="featured-pill">{{ $t('home.featured') }}</span>
+                <span class="meta-pill">
+                  {{ activeSpotlight.media_type === 'serie' ? $t('common.series').toUpperCase() : $t('common.movie').toUpperCase() }}
+                </span>
+                <span v-if="activeSpotlight.releaseYear || activeSpotlight.release_date || activeSpotlight.first_air_date" class="meta-pill">
+                  {{ activeSpotlight.releaseYear || (activeSpotlight.release_date || activeSpotlight.first_air_date).split('-')[0] }}
+                </span>
+                <span v-if="activeSpotlight.vote_average > 0" class="meta-pill meta-pill-score">
+                  <i class="mdi mdi-star mr-1" style="color: #fbbf24; font-size: 14px;" aria-hidden="true"></i>
+                  {{ (Math.round(activeSpotlight.vote_average * 10) / 10).toFixed(1).replace('.', ',') }} {{ $t('common.tmdb') }}
+                </span>
               </div>
-            </v-container>
+
+              <div class="spotlight-title-wrap mb-3">
+                <img
+                  v-if="activeSpotlight.logoPath"
+                  :src="`https://image.tmdb.org/t/p/w500${activeSpotlight.logoPath}`"
+                  :width="getLogoDimensions(activeSpotlight).width"
+                  :height="getLogoDimensions(activeSpotlight).height"
+                  :alt="activeSpotlight.title || activeSpotlight.name"
+                  class="spotlight-logo"
+                  loading="eager"
+                  decoding="async"
+                />
+                <h1 v-else class="spotlight-title">
+                  {{ activeSpotlight.title || activeSpotlight.name }}
+                </h1>
+              </div>
+
+              <p v-if="formatSpotlightMeta(activeSpotlight)" class="spotlight-meta mb-3">
+                {{ formatSpotlightMeta(activeSpotlight) }}
+              </p>
+
+              <p class="spotlight-overview mb-6">
+                {{ activeSpotlight.overview || $t('common.noDescription') }}
+              </p>
+
+              <div class="d-flex align-center flex-wrap ga-3">
+                <button
+                  type="button"
+                  class="spotlight-btn spotlight-primary-btn"
+                  @click.stop="router.push(`/${activeSpotlight.media_type}/${activeSpotlight.id}`)"
+                >
+                  <i class="mdi mdi-information-outline" aria-hidden="true"></i>
+                  <span>{{ $t('common.details') }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="spotlight-btn spotlight-glass-btn"
+                  @click.stop="addToWatchlist(activeSpotlight, $event)"
+                >
+                  <i class="mdi" :class="getStatusInfo(activeSpotlight).icon" aria-hidden="true"></i>
+                  <span>{{ getStatusInfo(activeSpotlight).text }}</span>
+                </button>
+              </div>
+            </div>
           </div>
-        </v-carousel-item>
-      </v-carousel>
+        </div>
+      </transition>
+
+      <!-- Subtle Carousel Controls (outside transition so they stay rock-steady) -->
+      <button
+        v-if="spotlightItems.length > 1"
+        type="button"
+        class="hero-arrow hero-arrow-prev"
+        :aria-label="$t('common.previous')"
+        @click.stop="stepSpotlight(-1)"
+      >
+        <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
+      </button>
+      <button
+        v-if="spotlightItems.length > 1"
+        type="button"
+        class="hero-arrow hero-arrow-next"
+        :aria-label="$t('common.next')"
+        @click.stop="stepSpotlight(1)"
+      >
+        <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+      </button>
+
+      <div v-if="spotlightItems.length > 1" class="hero-dots" @click.stop>
+        <button
+          v-for="(s, i) in spotlightItems"
+          :key="`dot-${s.media_type}-${s.id}`"
+          type="button"
+          class="hero-dot"
+          :class="{ 'hero-dot-active': i === activeSpotlightIdx }"
+          :aria-label="s.title || s.name"
+          @click="goToSpotlight(i)"
+        ></button>
+      </div>
     </section>
 
+    <!-- Filter Toggle (always rendered at fixed slot to avoid CLS when carousels load) -->
+    <div class="d-flex justify-end px-4 px-md-8 mb-6 toggle-container">
+      <div class="filter-toggle" role="group">
+        <button
+          type="button"
+          class="filter-toggle-btn"
+          :class="{ 'filter-toggle-active': mediaType === 'all' }"
+          @click="mediaType = 'all'"
+        >
+          {{ $t('home.general') }}
+        </button>
+        <button
+          type="button"
+          class="filter-toggle-btn"
+          :class="{ 'filter-toggle-active': mediaType === 'movie' }"
+          @click="mediaType = 'movie'"
+        >
+          {{ $t('common.movies') }}
+        </button>
+        <button
+          type="button"
+          class="filter-toggle-btn"
+          :class="{ 'filter-toggle-active': mediaType === 'serie' }"
+          @click="mediaType = 'serie'"
+        >
+          {{ $t('common.seriesPlural') }}
+        </button>
+      </div>
+    </div>
+
     <!-- Carousels Skeleton Loading -->
-    <div v-if="loadingCarousels" class="px-4 px-md-8 pt-6">
+    <div v-if="loadingCarousels" class="px-4 px-md-8 pt-2">
       <div v-for="i in 3" :key="`skel-section-${i}`" class="mb-10">
-        <v-skeleton-loader type="heading" width="240" class="mb-4 bg-transparent" />
-        <div class="d-flex overflow-hidden ga-4">
-          <v-skeleton-loader v-for="n in 8" :key="`skel-card-${n}`" type="image" width="150" height="225" class="rounded-xl flex-shrink-0" />
+        <div class="skel-line mb-5" style="width: 220px; height: 26px;"></div>
+        <div class="d-flex overflow-hidden ga-5">
+          <div v-for="n in 8" :key="`skel-card-${n}`" class="skel-card"></div>
         </div>
       </div>
     </div>
 
     <div v-else>
-      <!-- Original Filter Toggle -->
-      <div class="d-flex justify-end px-4 px-md-8 mb-6 toggle-container">
-        <v-btn-toggle
-          v-model="mediaType"
-          color="#8C52FF"
-          mandatory
-          rounded="xl"
-          variant="outlined"
-          density="compact"
-          class="filter-toggle"
-        >
-          <v-btn value="all" class="text-none font-weight-bold px-6">{{ $t('home.general') }}</v-btn>
-          <v-btn value="movie" class="text-none font-weight-bold px-6">{{ $t('common.movies') }}</v-btn>
-          <v-btn value="serie" class="text-none font-weight-bold px-6">{{ $t('common.seriesPlural') }}</v-btn>
-        </v-btn-toggle>
-      </div>
-
       <!-- Section Votre suivi -->
-      <div v-if="authStore.showWatchlistOnMainPage && actionItems.length > 0" class="pb-8">
+      <section v-if="authStore.showWatchlistOnMainPage && actionItems.length > 0" class="carousel-section pb-8">
         <div class="d-flex align-center justify-space-between section-header">
           <h2 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.followUp') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderActions, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderActions, 'next')"></v-btn>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.previous')" @click="scroll(sliderActions, 'prev')">
+              <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.next')" @click="scroll(sliderActions, 'next')">
+              <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
 
-        <v-slide-group ref="sliderActions" :show-arrows="false" class="full-width-slide">
-          <v-slide-group-item v-for="item in actionItems" :key="`action-item-${item.type}-${item.id}`">
-            <div class="card-container ma-4">
-              <div class="border-wrapper" :title="item.data.title || item.data.name">
-                <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.type}/${item.id}`)">
-                  <img
-                    :src="posterSrc(item.data.posterUrl)"
-                    :srcset="posterSrcset(item.data.posterUrl)"
-                    sizes="150px"
-                    :alt="item.data.title || item.data.name"
-                    width="150"
-                    height="225"
-                    loading="lazy"
-                    decoding="async"
-                    class="movie-img"
-                  />
+        <div ref="sliderActions" class="poster-track">
+          <div v-for="item in actionItems" :key="`action-item-${item.type}-${item.id}`" class="card-container">
+            <div class="border-wrapper" :title="item.data.title || item.data.name">
+              <div class="movie-card" @click="$router.push(`/${item.type}/${item.id}`)">
+                <img
+                  :src="posterSrc(item.data.posterUrl)"
+                  :alt="item.data.title || item.data.name"
+                  width="150"
+                  height="225"
+                  loading="lazy"
+                  decoding="async"
+                  class="movie-img"
+                />
 
-                  <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
-                      {{ item.type === 'serie' ? $t('common.series') : $t('common.movie') }}
-                    </v-chip>
-                  </div>
+                <div v-if="mediaType === 'all'" class="badge-container">
+                  <span class="poster-badge" :class="item.type === 'serie' ? 'badge-purple' : 'badge-dark'">
+                    {{ item.type === 'serie' ? $t('common.series') : $t('common.movie') }}
+                  </span>
+                </div>
 
-                  <div class="badge-container-bottom pa-1">
-                    <v-chip
-                      v-if="item.hasNewEpisodes"
-                      size="x-small"
-                      color="#C2185B"
-                      variant="flat"
-                      class="text-white font-weight-bold shadow-badge"
-                      :title="item.latestEpisodeCode ? `${item.isNewSeason ? $t('home.newSeason') : $t('home.newEpisode')} (${item.latestEpisodeCode})` : ''"
-                    >
-                      <v-icon start icon="mdi-star-four-points" size="12"></v-icon>
-                      {{ item.isNewSeason ? $t('home.newSeason') : $t('home.newEpisode') }}
-                    </v-chip>
-                    <v-chip
-                      v-else-if="item.notifType === 'WORK_RELEASED'"
-                      size="x-small"
-                      color="#15803D"
-                      variant="flat"
-                      class="text-white font-weight-bold shadow-badge"
-                    >
-                      <v-icon start icon="mdi-movie-open-check-outline" size="12"></v-icon>
-                      {{ $t('notifications.workReleased') }}
-                    </v-chip>
-                    <v-chip
-                      v-else-if="item.notifType === 'FAVORITE_PERSON_RELEASE'"
-                      size="x-small"
-                      color="#7030F0"
-                      variant="flat"
-                      class="text-white font-weight-bold shadow-badge"
-                      :title="item.personName"
-                    >
-                      <v-icon start icon="mdi-heart" size="12"></v-icon>
-                      {{ item.personName || $t('notifications.favRelease') }}
-                    </v-chip>
-                    <v-chip v-else size="x-small" :color="item.status === 'WATCHING' ? '#0369A1' : '#15803D'" variant="flat" class="text-white font-weight-bold shadow-badge">
-                      <v-icon start :icon="item.status === 'WATCHING' ? 'mdi-play-circle-outline' : 'mdi-star-outline'" size="12"></v-icon>
-                      {{ item.status === 'WATCHING' ? $t('home.watching') : $t('common.rating') }}
-                    </v-chip>
-                  </div>
+                <div class="badge-container-bottom">
+                  <span
+                    v-if="item.hasNewEpisodes"
+                    class="poster-badge badge-pink"
+                    :title="item.latestEpisodeCode ? `${item.isNewSeason ? $t('home.newSeason') : $t('home.newEpisode')} (${item.latestEpisodeCode})` : ''"
+                  >
+                    <i class="mdi mdi-star-four-points" aria-hidden="true"></i>
+                    {{ item.isNewSeason ? $t('home.newSeason') : $t('home.newEpisode') }}
+                  </span>
+                  <span v-else-if="item.notifType === 'WORK_RELEASED'" class="poster-badge badge-green">
+                    <i class="mdi mdi-movie-open-check-outline" aria-hidden="true"></i>
+                    {{ $t('notifications.workReleased') }}
+                  </span>
+                  <span v-else-if="item.notifType === 'FAVORITE_PERSON_RELEASE'" class="poster-badge badge-purple" :title="item.personName">
+                    <i class="mdi mdi-heart" aria-hidden="true"></i>
+                    {{ item.personName || $t('notifications.favRelease') }}
+                  </span>
+                  <span v-else class="poster-badge" :class="item.status === 'WATCHING' ? 'badge-blue' : 'badge-green'">
+                    <i class="mdi" :class="item.status === 'WATCHING' ? 'mdi-play-circle-outline' : 'mdi-star-outline'" aria-hidden="true"></i>
+                    {{ item.status === 'WATCHING' ? $t('home.watching') : $t('common.rating') }}
+                  </span>
+                </div>
 
-                  <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-arrow-right" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.data.title || item.data.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)"></v-btn>
-                    <v-btn
-                      v-if="item.hasNewEpisodes"
-                      icon="mdi-play-circle-outline"
-                      color="#7030F0"
-                      variant="flat"
-                      density="comfortable"
-                      class="elevation-4 no-focus hover-scale text-white"
-                      :ripple="false"
-                      :title="$t('home.resumeWatching')"
-                      :aria-label="`${$t('home.resumeWatching')} — ${item.data.title || item.data.name}`"
-                      @click.stop="markSerieAsWatching(item, $event)"
-                    ></v-btn>
-                  </div>
-                </v-card>
+                <div class="quick-actions-overlay">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.data.title || item.data.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)">
+                    <i class="mdi mdi-arrow-right" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    v-if="item.hasNewEpisodes"
+                    type="button"
+                    class="qa-btn qa-btn-purple hover-scale"
+                    :title="$t('home.resumeWatching')"
+                    :aria-label="`${$t('home.resumeWatching')} — ${item.data.title || item.data.name}`"
+                    @click.stop="markSerieAsWatching(item, $event)"
+                  >
+                    <i class="mdi mdi-play-circle-outline" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
             </div>
-          </v-slide-group-item>
-        </v-slide-group>
-      </div>
+          </div>
+        </div>
+      </section>
 
       <!-- Section Recommandations -->
-      <div v-if="filteredRecommendations.length > 0" class="pb-8">
+      <section v-if="filteredRecommendations.length > 0" class="carousel-section pb-8">
         <div class="d-flex align-center justify-space-between section-header">
           <h2 class="text-h5 font-weight-bold mb-2 section-title d-flex align-center">
-            <v-icon color="#8C52FF" class="mr-2" size="28">mdi-star-shooting</v-icon>
+            <i class="mdi mdi-star-shooting mr-2" style="color: #8C52FF; font-size: 26px;" aria-hidden="true"></i>
             {{ $t('home.recommended') }}
-            <v-btn icon="mdi-refresh" variant="text" size="small" color="#8C52FF" class="ml-2 no-focus hover-scale" :ripple="false" :loading="loadingRecs" :aria-label="$t('common.refresh')" :title="$t('common.refresh')" @click="refreshRecommendations"></v-btn>
+            <button
+              type="button"
+              class="nav-arrow-btn ml-2"
+              :class="{ 'is-spinning': loadingRecs }"
+              style="color: #8C52FF;"
+              :aria-label="$t('common.refresh')"
+              :title="$t('common.refresh')"
+              @click="refreshRecommendations"
+            >
+              <i class="mdi mdi-refresh" aria-hidden="true"></i>
+            </button>
           </h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderRecommendations, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderRecommendations, 'next')"></v-btn>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.previous')" @click="scroll(sliderRecommendations, 'prev')">
+              <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.next')" @click="scroll(sliderRecommendations, 'next')">
+              <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
 
-        <v-slide-group ref="sliderRecommendations" :show-arrows="false" class="full-width-slide">
-          <v-slide-group-item v-for="item in filteredRecommendations" :key="`rec-item-${item.type}-${item.id}`">
-            <div class="card-container ma-4">
-              <div class="border-wrapper" :title="item.title || item.name">
-                <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.type}/${item.id}`)">
-                  <img
-                    :src="posterSrc(item.posterPath)"
-                    :srcset="posterSrcset(item.posterPath)"
-                    sizes="150px"
-                    :alt="item.title || item.name"
-                    width="150"
-                    height="225"
-                    loading="lazy"
-                    decoding="async"
-                    class="movie-img"
-                  />
+        <div ref="sliderRecommendations" class="poster-track">
+          <div v-for="item in filteredRecommendations" :key="`rec-item-${item.type}-${item.id}`" class="card-container">
+            <div class="border-wrapper" :title="item.title || item.name">
+              <div class="movie-card" @click="$router.push(`/${item.type}/${item.id}`)">
+                <img
+                  :src="posterSrc(item.posterPath)"
+                  :alt="item.title || item.name"
+                  width="150"
+                  height="225"
+                  loading="lazy"
+                  decoding="async"
+                  class="movie-img"
+                />
 
-                  <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
-                      {{ item.type === 'serie' ? $t('common.series') : $t('common.movie') }}
-                    </v-chip>
-                  </div>
+                <div v-if="mediaType === 'all'" class="badge-container">
+                  <span class="poster-badge" :class="item.type === 'serie' ? 'badge-purple' : 'badge-dark'">
+                    {{ item.type === 'serie' ? $t('common.series') : $t('common.movie') }}
+                  </span>
+                </div>
 
-                  <div class="badge-container-bottom pa-1" v-if="item.voteAverage">
-                    <v-chip size="x-small" color="black" variant="flat" class="text-white font-weight-bold shadow-badge opacity-90">
-                      <v-icon start icon="mdi-star" size="12" color="amber"></v-icon>
-                      {{ Math.round(item.voteAverage * 10) / 10 }}
-                    </v-chip>
-                  </div>
+                <div v-if="item.voteAverage" class="badge-container-bottom">
+                  <span class="poster-badge badge-black">
+                    <i class="mdi mdi-star" style="color: #fbbf24;" aria-hidden="true"></i>
+                    {{ Math.round(item.voteAverage * 10) / 10 }}
+                  </span>
+                </div>
 
-                  <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" :title="getStatusInfo(item).text" :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
-                  </div>
-                </v-card>
+                <div class="quick-actions-overlay">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)">
+                    <i class="mdi mdi-play" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="qa-btn"
+                    :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
+                    :title="getStatusInfo(item).text"
+                    :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
+                    :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
+                    @click.stop="addToWatchlist(item, $event)"
+                  >
+                    <i class="mdi" :class="getStatusInfo(item).icon" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
             </div>
-          </v-slide-group-item>
-        </v-slide-group>
-      </div>
+          </div>
+        </div>
+      </section>
 
       <!-- Section Tendances -->
-      <div class="pb-8">
+      <section class="carousel-section pb-8">
         <div class="d-flex align-center justify-space-between section-header">
           <h2 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.trending') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderTrending, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderTrending, 'next')"></v-btn>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.previous')" @click="scroll(sliderTrending, 'prev')">
+              <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.next')" @click="scroll(sliderTrending, 'next')">
+              <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
 
-        <v-slide-group ref="sliderTrending" :show-arrows="false" class="full-width-slide pt-4">
-          <v-slide-group-item v-for="(item, index) in currentTrending" :key="`trend-${item.media_type}-${item.id}`">
-            <div class="card-container ma-4">
-              <div class="border-wrapper" :title="item.title || item.name">
-                <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.media_type}/${item.id}`)">
-                  <img
-                    :src="posterSrc(item.poster_path)"
-                    :srcset="posterSrcset(item.poster_path)"
-                    sizes="150px"
-                    :alt="item.title || item.name"
-                    width="150"
-                    height="225"
-                    loading="lazy"
-                    decoding="async"
-                    class="movie-img"
-                  />
+        <div ref="sliderTrending" class="poster-track poster-track-ranked">
+          <div v-for="(item, index) in currentTrending" :key="`trend-${item.media_type}-${item.id}`" class="card-container">
+            <div class="border-wrapper" :title="item.title || item.name">
+              <div class="movie-card" @click="$router.push(`/${item.media_type}/${item.id}`)">
+                <img
+                  :src="posterSrc(item.poster_path)"
+                  :alt="item.title || item.name"
+                  width="150"
+                  height="225"
+                  loading="lazy"
+                  decoding="async"
+                  class="movie-img"
+                />
 
-                  <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
-                      {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
-                    </v-chip>
-                  </div>
+                <div v-if="mediaType === 'all'" class="badge-container">
+                  <span class="poster-badge" :class="item.media_type === 'serie' ? 'badge-purple' : 'badge-dark'">
+                    {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
+                  </span>
+                </div>
 
-                  <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" :title="getStatusInfo(item).text" :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
-                  </div>
-                </v-card>
+                <div class="quick-actions-overlay">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
+                    <i class="mdi mdi-play" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="qa-btn"
+                    :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
+                    :title="getStatusInfo(item).text"
+                    :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
+                    :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
+                    @click.stop="addToWatchlist(item, $event)"
+                  >
+                    <i class="mdi" :class="getStatusInfo(item).icon" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
-              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
-                <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
-              </svg>
             </div>
-          </v-slide-group-item>
-        </v-slide-group>
-      </div>
+            <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
+              <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
+            </svg>
+          </div>
+        </div>
+      </section>
 
       <!-- Section Populaires -->
-      <div class="pb-8">
+      <section class="carousel-section pb-8">
         <div class="d-flex align-center justify-space-between section-header">
           <h2 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.popular') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderPopular, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderPopular, 'next')"></v-btn>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.previous')" @click="scroll(sliderPopular, 'prev')">
+              <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.next')" @click="scroll(sliderPopular, 'next')">
+              <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
 
-        <v-slide-group ref="sliderPopular" :show-arrows="false" class="full-width-slide">
-          <v-slide-group-item v-for="(item, index) in currentPopular" :key="`pop-${item.media_type}-${item.id}`">
-            <div class="card-container ma-4">
-              <div class="border-wrapper" :title="item.title || item.name">
-                <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.media_type}/${item.id}`)">
-                  <img
-                    :src="posterSrc(item.poster_path)"
-                    :srcset="posterSrcset(item.poster_path)"
-                    sizes="150px"
-                    :alt="item.title || item.name"
-                    width="150"
-                    height="225"
-                    loading="lazy"
-                    decoding="async"
-                    class="movie-img"
-                  />
+        <div ref="sliderPopular" class="poster-track poster-track-ranked">
+          <div v-for="(item, index) in currentPopular" :key="`pop-${item.media_type}-${item.id}`" class="card-container">
+            <div class="border-wrapper" :title="item.title || item.name">
+              <div class="movie-card" @click="$router.push(`/${item.media_type}/${item.id}`)">
+                <img
+                  :src="posterSrc(item.poster_path)"
+                  :alt="item.title || item.name"
+                  width="150"
+                  height="225"
+                  loading="lazy"
+                  decoding="async"
+                  class="movie-img"
+                />
 
-                  <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
-                      {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
-                    </v-chip>
-                  </div>
+                <div v-if="mediaType === 'all'" class="badge-container">
+                  <span class="poster-badge" :class="item.media_type === 'serie' ? 'badge-purple' : 'badge-dark'">
+                    {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
+                  </span>
+                </div>
 
-                  <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" :title="getStatusInfo(item).text" :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
-                  </div>
-                </v-card>
+                <div class="quick-actions-overlay">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
+                    <i class="mdi mdi-play" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="qa-btn"
+                    :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
+                    :title="getStatusInfo(item).text"
+                    :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
+                    :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
+                    @click.stop="addToWatchlist(item, $event)"
+                  >
+                    <i class="mdi" :class="getStatusInfo(item).icon" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
-              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
-                <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
-              </svg>
             </div>
-          </v-slide-group-item>
-        </v-slide-group>
-      </div>
+            <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
+              <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
+            </svg>
+          </div>
+        </div>
+      </section>
 
       <!-- Section En Salles -->
-      <div v-if="mediaType === 'movie' || mediaType === 'all'" class="pb-8">
+      <section v-if="mediaType === 'movie' || mediaType === 'all'" class="carousel-section pb-8">
         <div class="d-flex align-center justify-space-between section-header">
           <h2 class="text-h5 font-weight-bold mb-2 section-title" :title="$t('home.releasedRecently')">{{ $t('home.theaters') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderInTheater, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderInTheater, 'next')"></v-btn>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.previous')" @click="scroll(sliderInTheater, 'prev')">
+              <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.next')" @click="scroll(sliderInTheater, 'next')">
+              <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
 
-        <v-slide-group ref="sliderInTheater" :show-arrows="false" class="full-width-slide">
-          <v-slide-group-item v-for="(movie, index) in filteredInTheaterMovies" :key="`in-theater-${movie.id}`">
-            <div class="card-container ma-4">
-              <div class="border-wrapper" :title="movie.title || movie.name">
-                <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/movie/${movie.id}`)">
-                  <img
-                    :src="posterSrc(movie.poster_path)"
-                    :srcset="posterSrcset(movie.poster_path)"
-                    sizes="150px"
-                    :alt="movie.title || movie.name"
-                    width="150"
-                    height="225"
-                    loading="lazy"
-                    decoding="async"
-                    class="movie-img"
-                  />
+        <div ref="sliderInTheater" class="poster-track poster-track-ranked">
+          <div v-for="(movie, index) in filteredInTheaterMovies" :key="`in-theater-${movie.id}`" class="card-container">
+            <div class="border-wrapper" :title="movie.title || movie.name">
+              <div class="movie-card" @click="$router.push(`/movie/${movie.id}`)">
+                <img
+                  :src="posterSrc(movie.poster_path)"
+                  :alt="movie.title || movie.name"
+                  width="150"
+                  height="225"
+                  loading="lazy"
+                  decoding="async"
+                  class="movie-img"
+                />
 
-                  <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" color="grey-darken-3" class="text-white font-weight-bold shadow-badge">{{ $t('common.movie') }}</v-chip>
-                  </div>
+                <div v-if="mediaType === 'all'" class="badge-container">
+                  <span class="poster-badge badge-dark">{{ $t('common.movie') }}</span>
+                </div>
 
-                  <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${movie.title || movie.name}`" @click.stop="$router.push(`/movie/${movie.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(movie).icon" :color="getStatusInfo(movie).btnColor" :variant="getStatusInfo(movie).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(movie).isOutlined, 'hover-scale': !getStatusInfo(movie).hasStatus }" :ripple="false" :title="getStatusInfo(movie).text" :aria-label="`${getStatusInfo(movie).text} — ${movie.title || movie.name}`" @click.stop="addToWatchlist(movie, $event)" :style="{ cursor: getStatusInfo(movie).hasStatus ? 'default' : 'pointer' }"></v-btn>
-                  </div>
-                </v-card>
+                <div class="quick-actions-overlay">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${movie.title || movie.name}`" @click.stop="$router.push(`/movie/${movie.id}`)">
+                    <i class="mdi mdi-play" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="qa-btn"
+                    :class="[getStatusInfo(movie).btnClass, { 'hover-scale': !getStatusInfo(movie).hasStatus }]"
+                    :title="getStatusInfo(movie).text"
+                    :aria-label="`${getStatusInfo(movie).text} — ${movie.title || movie.name}`"
+                    :style="{ cursor: getStatusInfo(movie).hasStatus ? 'default' : 'pointer' }"
+                    @click.stop="addToWatchlist(movie, $event)"
+                  >
+                    <i class="mdi" :class="getStatusInfo(movie).icon" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
-              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
-                <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
-              </svg>
             </div>
-          </v-slide-group-item>
-        </v-slide-group>
-      </div>
+            <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
+              <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
+            </svg>
+          </div>
+        </div>
+      </section>
 
       <!-- Section Bientôt -->
-      <div v-if="currentUpcoming.length > 0" class="pb-8">
+      <section v-if="currentUpcoming.length > 0" class="carousel-section pb-8">
         <div class="d-flex align-center justify-space-between section-header">
           <h2 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.upcoming') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderUpcoming, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderUpcoming, 'next')"></v-btn>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.previous')" @click="scroll(sliderUpcoming, 'prev')">
+              <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.next')" @click="scroll(sliderUpcoming, 'next')">
+              <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+            </button>
           </div>
         </div>
 
-        <v-slide-group ref="sliderUpcoming" :show-arrows="false" class="full-width-slide">
-          <v-slide-group-item v-for="item in currentUpcoming" :key="`upcoming-${item.media_type}-${item.id}`">
-            <div class="card-container ma-4">
-              <div class="border-wrapper" :title="item.title || item.name">
-                <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.media_type}/${item.id}`)">
-                  <img
-                    :src="posterSrc(item.poster_path)"
-                    :srcset="posterSrcset(item.poster_path)"
-                    sizes="150px"
-                    :alt="item.title || item.name"
-                    width="150"
-                    height="225"
-                    loading="lazy"
-                    decoding="async"
-                    class="movie-img"
-                  />
+        <div ref="sliderUpcoming" class="poster-track">
+          <div v-for="item in currentUpcoming" :key="`upcoming-${item.media_type}-${item.id}`" class="card-container">
+            <div class="border-wrapper" :title="item.title || item.name">
+              <div class="movie-card" @click="$router.push(`/${item.media_type}/${item.id}`)">
+                <img
+                  :src="posterSrc(item.poster_path)"
+                  :alt="item.title || item.name"
+                  width="150"
+                  height="225"
+                  loading="lazy"
+                  decoding="async"
+                  class="movie-img"
+                />
 
-                  <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
-                      {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
-                    </v-chip>
-                  </div>
+                <div v-if="mediaType === 'all'" class="badge-container">
+                  <span class="poster-badge" :class="item.media_type === 'serie' ? 'badge-purple' : 'badge-dark'">
+                    {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
+                  </span>
+                </div>
 
-                  <div class="badge-container-bottom pa-1">
-                    <v-chip size="x-small" color="#7030F0" variant="flat" class="text-white font-weight-bold shadow-badge">
-                      {{ formatShortDate(item.upcomingDate) }}
-                    </v-chip>
-                  </div>
+                <div class="badge-container-bottom">
+                  <span class="poster-badge badge-purple">
+                    {{ formatShortDate(item.upcomingDate) }}
+                  </span>
+                </div>
 
-                  <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" :title="getStatusInfo(item).text" :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
-                  </div>
-                </v-card>
+                <div class="quick-actions-overlay">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
+                    <i class="mdi mdi-play" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="qa-btn"
+                    :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
+                    :title="getStatusInfo(item).text"
+                    :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
+                    :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
+                    @click.stop="addToWatchlist(item, $event)"
+                  >
+                    <i class="mdi" :class="getStatusInfo(item).icon" aria-hidden="true"></i>
+                  </button>
+                </div>
               </div>
             </div>
-          </v-slide-group-item>
-        </v-slide-group>
-      </div>
+          </div>
+        </div>
+      </section>
     </div>
-  </v-container>
+  </div>
 
   <AuthDialog v-model="dialogAuth" :message="authMessage" />
 </template>
 
 <style scoped>
+.main-page {
+  width: 100%;
+  overflow-x: hidden;
+}
+
+/* Lightweight CSS Skeletons */
+@keyframes pulse-bg {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.75; }
+}
+
+.skel-pill,
+.skel-line,
+.skel-btn,
+.skel-card {
+  background: rgba(255, 255, 255, 0.1);
+  animation: pulse-bg 1.6s ease-in-out infinite;
+}
+
+:root[data-theme='light'] .skel-pill,
+:root[data-theme='light'] .skel-line,
+:root[data-theme='light'] .skel-btn,
+:root[data-theme='light'] .skel-card {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.skel-pill {
+  height: 26px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.skel-line {
+  border-radius: 10px;
+}
+
+.skel-btn {
+  height: 46px;
+  border-radius: 10px;
+  display: inline-block;
+}
+
+.skel-card {
+  width: 158px;
+  height: 233px;
+  border-radius: 20px;
+  flex-shrink: 0;
+}
+
 /* Hero Spotlight & Skeleton */
 .hero-spotlight-wrapper,
 .hero-skeleton {
@@ -926,18 +1080,42 @@ onMounted(loadAllData);
   background: linear-gradient(135deg, rgba(140, 82, 255, 0.12) 0%, rgba(23, 25, 34, 0.9) 60%, var(--app-background) 100%);
 }
 
-.spotlight-carousel {
-  height: 100% !important;
-}
-
 .spotlight-slide {
-  position: relative;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: flex;
   align-items: flex-end;
   padding-bottom: 56px;
   cursor: pointer;
+}
+
+/* Smooth GPU-composited horizontal slide (next / prev) */
+.spotlight-next-enter-active,
+.spotlight-next-leave-active,
+.spotlight-prev-enter-active,
+.spotlight-prev-leave-active {
+  transition: transform 0.55s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.45s ease;
+  will-change: transform, opacity;
+}
+
+.spotlight-next-enter-from {
+  transform: translateX(100%);
+  opacity: 0.4;
+}
+.spotlight-next-leave-to {
+  transform: translateX(-100%);
+  opacity: 0.4;
+}
+
+.spotlight-prev-enter-from {
+  transform: translateX(-100%);
+  opacity: 0.4;
+}
+.spotlight-prev-leave-to {
+  transform: translateX(100%);
+  opacity: 0.4;
 }
 
 .spotlight-backdrop {
@@ -992,7 +1170,10 @@ onMounted(loadAllData);
 .spotlight-content-container {
   position: relative;
   z-index: 3;
+  width: 100%;
   max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 24px;
 }
 
 .spotlight-inner {
@@ -1009,9 +1190,9 @@ onMounted(loadAllData);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  background: linear-gradient(135deg, #8C52FF 0%, #FF528C 100%);
+  background: linear-gradient(135deg, #7030F0 0%, #C2185B 100%);
   color: #ffffff;
-  box-shadow: 0 4px 16px rgba(140, 82, 255, 0.45);
+  box-shadow: 0 4px 16px rgba(112, 48, 240, 0.45);
 }
 
 .meta-pill {
@@ -1033,6 +1214,12 @@ onMounted(loadAllData);
   color: #fde68a;
 }
 
+.spotlight-title-wrap {
+  min-height: 76px;
+  display: flex;
+  align-items: flex-end;
+}
+
 .spotlight-logo {
   max-height: 110px;
   max-width: min(440px, 82vw);
@@ -1047,6 +1234,7 @@ onMounted(loadAllData);
   font-size: clamp(2rem, 4vw, 3.2rem);
   font-weight: 800;
   line-height: 1.1;
+  margin: 0;
   text-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
 }
 
@@ -1066,53 +1254,150 @@ onMounted(loadAllData);
   overflow: hidden;
 }
 
+.spotlight-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 10px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  border: none;
+  cursor: pointer;
+  color: #ffffff;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.spotlight-btn:hover {
+  transform: translateY(-1px);
+  opacity: 0.95;
+}
+
+.spotlight-btn i {
+  font-size: 20px;
+}
+
 .spotlight-primary-btn {
-  box-shadow: 0 8px 24px rgba(140, 82, 255, 0.4);
+  background: #7030F0;
+  box-shadow: 0 8px 24px rgba(112, 48, 240, 0.4);
 }
 
 .spotlight-glass-btn {
-  background: rgba(255, 255, 255, 0.14) !important;
-  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   backdrop-filter: blur(12px);
-  color: #ffffff !important;
 }
 
-/* Original Section & Card Styles */
+.hero-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(15, 16, 21, 0.5);
+  color: #ffffff;
+  font-size: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s ease, background-color 0.2s ease;
+}
+
+.hero-spotlight-wrapper:hover .hero-arrow {
+  opacity: 1;
+}
+
+.hero-arrow:hover {
+  background: rgba(112, 48, 240, 0.8);
+}
+
+.hero-arrow-prev { left: 16px; }
+.hero-arrow-next { right: 16px; }
+
+.hero-dots {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+.hero-dot-active {
+  width: 24px;
+  background: #8C52FF;
+}
+
+/* Filter Toggle */
 .filter-toggle {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1) !important;
+  display: inline-flex;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  background: var(--app-surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
-.no-focus::after,
-.no-focus:focus-visible::after,
-.no-focus:focus::after {
-  opacity: 0 !important;
-  display: none !important;
-}
-.no-focus .v-btn__overlay,
-.no-focus .v-btn__underlay {
-  opacity: 0 !important;
-  background: transparent !important;
-  display: none !important;
-}
-.no-focus {
-  transition: transform 0.2s ease;
+:root[data-theme='light'] .filter-toggle {
+  border-color: rgba(0, 0, 0, 0.12);
 }
 
-.hover-scale:hover {
-  transform: scale(1.08);
+.filter-toggle-btn {
+  padding: 7px 20px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  background: transparent;
+  color: inherit;
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
-.full-width-slide {
-  width: 100%;
+.filter-toggle-btn:hover {
+  background: rgba(140, 82, 255, 0.12);
+}
+
+.filter-toggle-active {
+  background: rgba(140, 82, 255, 0.22);
+  color: #c4a7ff;
+}
+
+:root[data-theme='light'] .filter-toggle-active {
+  background: #7030F0;
+  color: #ffffff;
+}
+
+/* Carousels */
+.carousel-section {
+  content-visibility: auto;
+  contain-intrinsic-size: 320px;
 }
 
 .section-header {
   width: 100%;
-  padding: 0 16px;
+  padding: 0 16px 10px;
   position: relative;
   border-bottom: 2px solid rgba(255, 255, 255, 0.12);
-  padding-bottom: 10px;
-  margin-bottom: 15px;
+  margin-bottom: 12px;
 }
 
 :root[data-theme='light'] .section-header {
@@ -1121,7 +1406,7 @@ onMounted(loadAllData);
 
 @media (min-width: 768px) {
   .section-header {
-    padding: 0 32px;
+    padding: 0 32px 10px;
   }
 }
 
@@ -1130,17 +1415,68 @@ onMounted(loadAllData);
   gap: 4px;
 }
 
+.nav-arrow-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+}
+
+.nav-arrow-btn:hover {
+  background: rgba(140, 82, 255, 0.15);
+}
+
+@keyframes spin-refresh {
+  to { transform: rotate(360deg); }
+}
+
+.is-spinning i {
+  display: inline-block;
+  animation: spin-refresh 0.8s linear infinite;
+}
+
 .section-title {
   margin-left: 0 !important;
   margin-bottom: 0 !important;
 }
 
-.card-container {
-  position: relative;
+.poster-track {
+  display: flex;
+  gap: 24px;
+  overflow-x: auto;
+  padding: 16px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
-.v-slide-group-item:first-child .card-container {
-  margin-left: 0 !important;
+.poster-track::-webkit-scrollbar {
+  display: none;
+}
+
+.poster-track-ranked {
+  padding-bottom: 26px;
+}
+
+@media (min-width: 768px) {
+  .poster-track {
+    padding: 16px 32px;
+  }
+  .poster-track-ranked {
+    padding: 16px 32px 26px;
+  }
+}
+
+.card-container {
+  position: relative;
+  flex-shrink: 0;
 }
 
 .border-wrapper {
@@ -1151,13 +1487,15 @@ onMounted(loadAllData);
   z-index: 1;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4);
   position: relative;
-  transform: translateZ(0);
 }
 
 .movie-card {
   cursor: pointer;
   background: #000;
   position: relative;
+  width: 150px;
+  height: 225px;
+  overflow: hidden;
 }
 
 .movie-img {
@@ -1166,36 +1504,124 @@ onMounted(loadAllData);
   transition: transform 0.3s ease, filter 0.3s ease;
   width: 150px;
   height: 225px;
-  backface-visibility: hidden;
-  transform-style: preserve-3d;
-}
-
-.quick-actions-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.6);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-  z-index: 15;
-}
-
-.quick-btn-border {
-  border: 2px solid white !important;
-}
-.v-btn--variant-flat.quick-btn-border {
-  border: 2px solid transparent !important;
 }
 
 .movie-card:hover .movie-img {
-  transform: scale(1.1) translateZ(0);
+  transform: scale(1.08);
   filter: blur(2px);
+}
+
+/* Lightweight Badges */
+.badge-container {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.badge-container-bottom {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.poster-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  max-width: 136px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poster-badge i {
+  font-size: 12px;
+}
+
+.badge-purple { background: #7030F0; }
+.badge-dark { background: #374151; }
+.badge-black { background: rgba(0, 0, 0, 0.85); }
+.badge-pink { background: #C2185B; }
+.badge-green { background: #15803D; }
+.badge-blue { background: #0369A1; }
+
+/* Quick Actions Hover Overlay (Desktop) */
+.quick-actions-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  z-index: 15;
 }
 
 .movie-card:hover .quick-actions-overlay {
   opacity: 1;
+}
+
+.qa-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s ease;
+}
+
+.hover-scale:hover {
+  transform: scale(1.08);
+}
+
+.qa-btn-white {
+  background: #ffffff;
+  color: #111827;
+}
+
+.qa-btn-outlined {
+  background: rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+}
+
+.qa-btn-purple {
+  background: #7030F0;
+  color: #ffffff;
+}
+
+.qa-btn-info {
+  background: #0369A1;
+  color: #ffffff;
+}
+
+.qa-btn-success {
+  background: #15803D;
+  color: #ffffff;
+}
+
+.qa-btn-error {
+  background: #DC2626;
+  color: #ffffff;
 }
 
 @media (max-width: 767px) {
@@ -1203,6 +1629,9 @@ onMounted(loadAllData);
   .hero-skeleton {
     height: 68vh;
     min-height: 480px;
+  }
+  .hero-arrow {
+    display: none;
   }
   .quick-actions-overlay {
     display: none !important;
@@ -1213,26 +1642,10 @@ onMounted(loadAllData);
   }
 }
 
-.badge-container {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 10;
-  pointer-events: none;
-}
-
-.badge-container-bottom {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  z-index: 10;
-  pointer-events: none;
-}
-
 .ranking-number {
   position: absolute;
-  bottom: -15px;
-  left: -25px;
+  bottom: -18px;
+  left: -24px;
   width: 160px;
   height: 120px;
   z-index: 2;
@@ -1254,22 +1667,5 @@ onMounted(loadAllData);
 :root[data-theme='light'] .svg-text {
   fill: #1f2937;
   stroke: #ffffff;
-}
-
-.shadow-badge {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-}
-
-:deep(.v-slide-group__content) {
-  padding: 0 16px;
-}
-@media (min-width: 768px) {
-  :deep(.v-slide-group__content) {
-    padding: 0 32px;
-  }
-}
-:deep(.v-slide-group__prev),
-:deep(.v-slide-group__next) {
-  display: none !important;
 }
 </style>
