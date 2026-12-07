@@ -291,6 +291,7 @@ const returnMain = () => {
               icon="mdi-menu"
               variant="text"
               size="small"
+              :aria-label="$t('header.menu')"
               class="d-lg-none mobile-menu-btn"
             />
           </template>
@@ -319,6 +320,8 @@ const returnMain = () => {
         <img
           :src="activeLogo"
           alt="MyMovies"
+          width="121"
+          height="42"
           class="logo"
           @click="returnMain"
         />
@@ -355,6 +358,7 @@ const returnMain = () => {
               type="text"
               class="search-input"
               :placeholder="$t('header.searchPlaceholder')"
+              :aria-label="$t('header.search')"
               autocomplete="off"
               @focus="handleSearchFocus"
               @keydown="handleSearchKeydown"
@@ -455,7 +459,7 @@ const returnMain = () => {
             offset="10"
           >
             <template v-slot:activator="{ props }">
-              <button type="button" class="user-pill" v-bind="props">
+              <button type="button" class="user-pill" :aria-label="$t('header.profile')" v-bind="props">
                 <div class="user-avatar">
                   <v-icon size="17" color="white">mdi-account</v-icon>
                 </div>
@@ -487,9 +491,10 @@ const returnMain = () => {
             v-else
             @click="router.push({ path: '/login', query: { redirect: $route.fullPath } })"
             rounded="pill"
-            color="#8C52FF"
+            color="#7030F0"
             variant="flat"
-            class="px-3 px-sm-5 font-weight-bold text-none login-btn"
+            :aria-label="$t('header.login')"
+            class="px-3 px-sm-5 font-weight-bold text-none text-white login-btn"
             height="38"
           >
             <v-icon :start="!$vuetify.display.xs" size="18">mdi-login</v-icon>

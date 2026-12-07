@@ -279,30 +279,30 @@
             cols="6" sm="4" md="3" lg="2" xl="2"
           >
             <div class="card-container">
-              <div class="border-wrapper">
+              <div class="border-wrapper" :title="item.data.title || item.data.name">
                 <v-card
                   class="movie-card"
                   rounded="l"
                   flat
-                  v-tooltip="{ text: item.data.title || item.data.name, openDelay: 500, location: 'bottom' }"
                   @click="navigateToItem(item)"
                 >
                   <v-img
-                    :src="item.data.posterUrl ? `https://image.tmdb.org/t/p/w500${item.data.posterUrl}` : noPoster"
+                    :src="item.data.posterUrl ? `https://image.tmdb.org/t/p/w342${item.data.posterUrl}` : noPoster"
+                    :alt="item.data.title || item.data.name"
                     cover
                     class="movie-img"
                   ></v-img>
 
                   <!--Badge-Supérieur-Gauche-(visionnages-multiples-dans-le-mois)-->
                   <div v-if="item.monthWatchCount > 1" class="badge-container-top-left">
-                    <v-chip size="x-small" variant="flat" color="#FF528C" class="text-white font-weight-bold shadow-badge">
+                    <v-chip size="x-small" variant="flat" color="#C2185B" class="text-white font-weight-bold shadow-badge">
                       x{{ item.monthWatchCount }}
                     </v-chip>
                   </div>
 
                   <!--Badge-Supérieur-->
                   <div v-if="currentType === 'all'" class="badge-container-top">
-                    <v-chip size="x-small" variant="flat" :color="item.type === 'serie' ? '#8C52FF' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
+                    <v-chip size="x-small" variant="flat" :color="item.type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
                       {{ item.type === 'serie' ? $t('common.series') : $t('common.movie') }}
                     </v-chip>
                   </div>

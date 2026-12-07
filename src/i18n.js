@@ -27,9 +27,11 @@ const messages = {
       details: 'Détails', synopsis: 'Synopsis', officialWebsite: 'Site officiel', streaming: 'Disponible en streaming :', durationUnknown: 'Durée inconnue', budget: 'Budget', revenue: 'Revenus', today: 'Aujourd’hui', yearsOld: 'ans', upcomingShort: 'À venir', readMore: 'Lire la suite', readLess: 'Moins', asCharacter: 'en tant que',
       explore: 'Explorer le catalogue', score: 'Score d’évaluation', tmdb: 'TMDB',
       history: 'Historique de visionnage', addHistory: 'Ajouter un visionnage',
-      share: 'Partager', linkCopied: 'Lien copié !', backToTop: 'Retour en haut'
+      share: 'Partager', linkCopied: 'Lien copié !', backToTop: 'Retour en haut',
+      previous: 'Précédent', next: 'Suivant', refresh: 'Actualiser'
     },
     header: {
+      menu: 'Menu de navigation',
       search: 'Rechercher', searchPlaceholder: 'Inception, Stranger Things, Christopher Nolan, ...',
       profile: 'Mon Profil', library: 'Ma Bibliothèque', explore: 'Explorer', logout: 'Déconnexion', login: 'Se connecter',
       logoutQuestion: 'Êtes-vous sûr de vouloir vous déconnecter ?', typeMovie: 'Film', typeSeries: 'Série', typePerson: 'Personne'
@@ -153,9 +155,9 @@ const messages = {
     common: {
       cancel: 'Cancel', confirm: 'Confirm', validate: 'Save', delete: 'Delete', close: 'Close', loading: 'Loading...', error: 'An error occurred', retry: 'Retry',
       movie: 'Movie', series: 'Series', movies: 'Movies', seriesPlural: 'Series', rating: 'Rating', notRated: 'Not rated', unknownDate: 'Unknown date', noDescription: 'No description available', noResults: 'No results', noData: 'No data available', watch: 'To watch', watching: 'Watching', watched: 'Watched', dropped: 'Dropped', details: 'Details', synopsis: 'Synopsis', officialWebsite: 'Official website', streaming: 'Available to stream:', durationUnknown: 'Unknown duration', budget: 'Budget', revenue: 'Revenue', today: 'Today', yearsOld: 'years old', upcomingShort: 'Coming soon', readMore: 'Read more', readLess: 'Show less', asCharacter: 'as', score: 'Rating score', tmdb: 'TMDB', explore: 'Explore the catalog',
-      history: 'Watch history', addHistory: 'Add watch history', share: 'Share', linkCopied: 'Link copied!', backToTop: 'Back to top'
+      history: 'Watch history', addHistory: 'Add watch history', share: 'Share', linkCopied: 'Link copied!', backToTop: 'Back to top', previous: 'Previous', next: 'Next', refresh: 'Refresh'
     },
-    header: { search: 'Search', searchPlaceholder: 'Inception, Stranger Things, Christopher Nolan, ...', profile: 'My Profile', library: 'My Library', explore: 'Explore', logout: 'Log out', login: 'Log in', logoutQuestion: 'Are you sure you want to log out?', typeMovie: 'Movie', typeSeries: 'Series', typePerson: 'Person' },
+    header: { menu: 'Navigation menu', search: 'Search', searchPlaceholder: 'Inception, Stranger Things, Christopher Nolan, ...', profile: 'My Profile', library: 'My Library', explore: 'Explore', logout: 'Log out', login: 'Log in', logoutQuestion: 'Are you sure you want to log out?', typeMovie: 'Movie', typeSeries: 'Series', typePerson: 'Person' },
     explore: { subtitle: 'Filter by genre, year, rating or streaming platform', genre: 'Genre', year: 'Year', minRating: 'Min rating', provider: 'Platform', sortBy: 'Sort by', sortPopular: 'Popularity', sortRating: 'Top rated', sortNewest: 'Newest', reset: 'Reset', loadMore: 'Load more' },
     search: { people: 'People' },
     footer: { tagline: 'Track your movies and series, rate your favorites, explore sagas, follow your favorite artists and never miss a release.', navigation: 'Navigation', info: 'Information', home: 'Home', library: 'My Library', profile: 'My Profile', legal: 'Legal notice', privacy: 'Privacy', tmdbNotice: 'This product uses the TMDB API but is not endorsed or certified by TMDB.', rights: 'All rights reserved.' },

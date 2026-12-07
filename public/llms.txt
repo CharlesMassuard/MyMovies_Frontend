@@ -1,0 +1,12 @@
+# MyMovies
+
+> MyMovies est une application web (PWA) dédiée à la découverte, au suivi et à la notation de films et de séries TV, propulsée par les données publiques de The Movie Database (TMDB).
+
+## Pages principales
+
+- [Accueil](https://mymovies.charlesmassuard.com/): Tendances du jour, films populaires, sorties en salles et à venir.
+- [Explorer](https://mymovies.charlesmassuard.com/explore): Catalogue filtrable par genre, année, note minimale et plateforme de streaming.
+- [Recherche](https://mymovies.charlesmassuard.com/search): Recherche de films, séries, acteurs et réalisateurs.
+- [Ma Bibliothèque](https://mymovies.charlesmassuard.com/library): Suivi personnel (À voir, En cours, Vu, Abandonné), notes, avis et historique de visionnage.
+- [Mentions légales](https://mymovies.charlesmassuard.com/legal-notice): Informations légales, hébergement et attribution TMDB.
+- [Politique de confidentialité](https://mymovies.charlesmassuard.com/privacy-policy): Gestion des données personnelles et conformité RGPD.

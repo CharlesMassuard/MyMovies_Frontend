@@ -30,11 +30,16 @@
 
   const mainClasses = computed(() => ({
     'pa-0': true,
+    'main-shell': true,
     'main-with-header-offset': !hideHeader.value && !route.meta.transparentHeader,
   }));
 </script>
 
 <style scoped>
+.main-shell {
+  min-height: 100vh;
+}
+
 .main-with-header-offset {
   padding-top: var(--header-total-height, 68px) !important;
 }

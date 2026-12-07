@@ -14,7 +14,25 @@ const notifStore = useNotificationStore();
 const { t, locale } = useI18n();
 
 const mediaType = ref('all');
-const loadingData = ref(true);
+const loadingSpotlight = ref(true);
+const loadingCarousels = ref(true);
+
+const posterSrc = (path) => (path ? `https://image.tmdb.org/t/p/w342${path}` : noPoster);
+const posterSrcset = (path) =>
+  path ? `https://image.tmdb.org/t/p/w185${path} 185w, https://image.tmdb.org/t/p/w342${path} 342w` : undefined;
+
+const getLogoDimensions = (item) => {
+  const logoObj = item.images?.logos?.[0];
+  const rawW = item.logoWidth || logoObj?.width || 0;
+  const rawH = item.logoHeight || logoObj?.height || 0;
+  if (rawW > 0 && rawH > 0) {
+    const ratio = rawW / rawH;
+    const h = Math.min(110, Math.round(400 / ratio));
+    const w = Math.min(440, Math.round(h * ratio));
+    return { width: w, height: h };
+  }
+  return { width: 380, height: 72 };
+};
 
 const dayTrendingMovies = ref([]);
 const popularMovies = ref([]);
@@ -57,7 +75,7 @@ const spotlightItems = computed(() => {
   if (backendSpotlight.value.length > 0) {
     return backendSpotlight.value.map(item => ({
       ...item,
-      logoPath: pickLogoPath(item),
+      logoPath: item.logoPath || pickLogoPath(item),
       releaseYear: (item.release_date || item.first_air_date || '').split('-')[0]
     }));
   }
@@ -207,6 +225,8 @@ const fetchSpotlight = async () => {
     backendSpotlight.value = Array.isArray(res.data) ? res.data : [];
   } catch (e) {
     console.error('Error fetching spotlight:', e);
+  } finally {
+    loadingSpotlight.value = false;
   }
 };
 
@@ -289,33 +309,26 @@ const markSerieAsWatching = async (item, event) => {
   }
 };
 
-const preloadSpotlightImages = () => {
-  spotlightItems.value.forEach(item => {
-    const img = new Image();
-    img.src = item.backdrop_path
-      ? `https://image.tmdb.org/t/p/original${item.backdrop_path}`
-      : item.poster_path
-      ? `https://image.tmdb.org/t/p/w500${item.poster_path}`
-      : noPoster;
-  });
-};
-
 const loadAllData = async () => {
-  try {
-    loadingData.value = true;
-    await Promise.all([
-      fetchSpotlight(),
-      fetchMovies(),
-      fetchSeries(),
-      fetchGeneralRecommendations(),
-      fetchUserLibrary(),
-      notifStore.fetchNotifications()
-    ]);
-    preloadSpotlightImages();
-  } catch (error) {
-    console.error('Erreur de chargement:', error);
-  } finally {
-    loadingData.value = false;
+  loadingSpotlight.value = true;
+  loadingCarousels.value = true;
+
+  // Fire Spotlight immediately & independently so Hero LCP renders without waiting for all carousels
+  fetchSpotlight();
+
+  // Load public catalog carousels in parallel
+  Promise.all([fetchMovies(), fetchSeries()])
+    .catch(error => console.error('Erreur de chargement:', error))
+    .finally(() => {
+      loadingCarousels.value = false;
+      loadingSpotlight.value = false;
+    });
+
+  // Load authenticated user sections independently without blocking initial paint
+  if (localStorage.getItem('user_token')) {
+    fetchGeneralRecommendations();
+    fetchUserLibrary();
+    notifStore.fetchNotifications();
   }
 };
 
@@ -389,138 +402,150 @@ onMounted(loadAllData);
 
 <template>
   <v-container fluid class="pa-0" style="overflow-x: hidden;">
-    <!-- Modern Skeleton Loading matching Hero + Sections -->
-    <div v-if="loadingData">
-      <div class="hero-skeleton">
-        <v-container class="spotlight-content-container">
-          <div class="spotlight-inner">
-            <div class="d-flex ga-2 mb-4">
-              <v-skeleton-loader type="chip" width="90" class="bg-transparent" />
-              <v-skeleton-loader type="chip" width="70" class="bg-transparent" />
-              <v-skeleton-loader type="chip" width="100" class="bg-transparent" />
-            </div>
-            <v-skeleton-loader type="heading" width="380" class="mb-4 bg-transparent" />
-            <v-skeleton-loader type="text" width="280" class="mb-4 bg-transparent" />
-            <v-skeleton-loader type="paragraph" width="520" class="mb-6 bg-transparent" />
-            <div class="d-flex ga-3">
-              <v-skeleton-loader type="button" width="150" height="46" class="rounded-lg bg-transparent" />
-              <v-skeleton-loader type="button" width="180" height="46" class="rounded-lg bg-transparent" />
-            </div>
+    <!-- Spotlight Hero (loads independently for optimal LCP & zero CLS) -->
+    <div v-if="loadingSpotlight && spotlightItems.length === 0" class="hero-skeleton mb-6">
+      <v-container class="spotlight-content-container">
+        <div class="spotlight-inner">
+          <div class="d-flex ga-2 mb-4">
+            <v-skeleton-loader type="chip" width="90" class="bg-transparent" />
+            <v-skeleton-loader type="chip" width="70" class="bg-transparent" />
+            <v-skeleton-loader type="chip" width="100" class="bg-transparent" />
           </div>
-        </v-container>
-      </div>
+          <v-skeleton-loader type="heading" width="380" class="mb-4 bg-transparent" />
+          <v-skeleton-loader type="text" width="280" class="mb-4 bg-transparent" />
+          <v-skeleton-loader type="paragraph" width="520" class="mb-6 bg-transparent" />
+          <div class="d-flex ga-3">
+            <v-skeleton-loader type="button" width="150" height="46" class="rounded-lg bg-transparent" />
+            <v-skeleton-loader type="button" width="180" height="46" class="rounded-lg bg-transparent" />
+          </div>
+        </div>
+      </v-container>
+    </div>
 
-      <div class="px-4 px-md-8 pt-6">
-        <div v-for="i in 3" :key="`skel-section-${i}`" class="mb-10">
-          <v-skeleton-loader type="heading" width="240" class="mb-4 bg-transparent" />
-          <div class="d-flex overflow-hidden ga-4">
-            <v-skeleton-loader v-for="n in 8" :key="`skel-card-${n}`" type="image" width="150" height="225" class="rounded-xl flex-shrink-0" />
+    <section v-else-if="spotlightItems.length > 0" class="hero-spotlight-wrapper mb-6">
+      <v-carousel
+        cycle
+        interval="9000"
+        height="100%"
+        hide-delimiter-background
+        show-arrows="hover"
+        transition="fade-transition"
+        reverse-transition="fade-transition"
+        class="spotlight-carousel"
+      >
+        <v-carousel-item
+          v-for="(item, idx) in spotlightItems"
+          :key="`spotlight-${item.media_type}-${item.id}`"
+        >
+          <div class="spotlight-slide" @click="router.push(`/${item.media_type}/${item.id}`)">
+            <img
+              class="spotlight-backdrop"
+              :src="
+                item.backdrop_path
+                  ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}`
+                  : item.poster_path
+                  ? `https://image.tmdb.org/t/p/w500${item.poster_path}`
+                  : noPoster
+              "
+              :srcset="
+                item.backdrop_path
+                  ? `https://image.tmdb.org/t/p/w780${item.backdrop_path} 780w, https://image.tmdb.org/t/p/w1280${item.backdrop_path} 1280w`
+                  : undefined
+              "
+              sizes="100vw"
+              :alt="item.title || item.name"
+              :fetchpriority="idx === 0 ? 'high' : 'low'"
+              :loading="idx === 0 ? 'eager' : 'lazy'"
+              :decoding="idx === 0 ? 'sync' : 'async'"
+            />
+            <div class="spotlight-grad-left"></div>
+            <div class="spotlight-grad-bottom"></div>
+            <div class="spotlight-bottom-blur"></div>
+
+            <v-container class="spotlight-content-container">
+              <div class="spotlight-inner">
+                <div class="d-flex align-center flex-wrap ga-2 mb-4">
+                  <span class="featured-pill">{{ $t('home.featured') }}</span>
+                  <span class="meta-pill">
+                    {{ item.media_type === 'serie' ? $t('common.series').toUpperCase() : $t('common.movie').toUpperCase() }}
+                  </span>
+                  <span v-if="item.releaseYear || item.release_date || item.first_air_date" class="meta-pill">
+                    {{ item.releaseYear || (item.release_date || item.first_air_date).split('-')[0] }}
+                  </span>
+                  <span v-if="item.vote_average > 0" class="meta-pill meta-pill-score">
+                    <v-icon size="14" color="#fbbf24" class="mr-1">mdi-star</v-icon>
+                    {{ (Math.round(item.vote_average * 10) / 10).toFixed(1).replace('.', ',') }} {{ $t('common.tmdb') }}
+                  </span>
+                </div>
+
+                <div class="mb-3">
+                  <img
+                    v-if="item.logoPath"
+                    :src="`https://image.tmdb.org/t/p/w300${item.logoPath}`"
+                    :srcset="`https://image.tmdb.org/t/p/w300${item.logoPath} 300w, https://image.tmdb.org/t/p/w500${item.logoPath} 500w`"
+                    sizes="(max-width: 600px) 300px, 440px"
+                    :width="getLogoDimensions(item).width"
+                    :height="getLogoDimensions(item).height"
+                    :alt="item.title || item.name"
+                    class="spotlight-logo"
+                    :loading="idx === 0 ? 'eager' : 'lazy'"
+                    decoding="async"
+                  />
+                  <h1 v-else class="spotlight-title">
+                    {{ item.title || item.name }}
+                  </h1>
+                </div>
+
+                <p v-if="formatSpotlightMeta(item)" class="spotlight-meta mb-3">
+                  {{ formatSpotlightMeta(item) }}
+                </p>
+
+                <p class="spotlight-overview mb-6">
+                  {{ item.overview || $t('common.noDescription') }}
+                </p>
+
+                <div class="d-flex align-center flex-wrap ga-3">
+                  <v-btn
+                    color="#7030F0"
+                    variant="flat"
+                    rounded="lg"
+                    height="46"
+                    class="px-6 font-weight-bold text-none text-white spotlight-primary-btn"
+                    @click.stop="router.push(`/${item.media_type}/${item.id}`)"
+                  >
+                    <v-icon start size="20">mdi-information-outline</v-icon>
+                    {{ $t('common.details') }}
+                  </v-btn>
+
+                  <v-btn
+                    variant="flat"
+                    rounded="lg"
+                    height="46"
+                    class="px-5 font-weight-semibold text-none spotlight-glass-btn"
+                    @click.stop="addToWatchlist(item, $event)"
+                  >
+                    <v-icon start size="20">{{ getStatusInfo(item).icon }}</v-icon>
+                    <span>{{ getStatusInfo(item).text }}</span>
+                  </v-btn>
+                </div>
+              </div>
+            </v-container>
           </div>
+        </v-carousel-item>
+      </v-carousel>
+    </section>
+
+    <!-- Carousels Skeleton Loading -->
+    <div v-if="loadingCarousels" class="px-4 px-md-8 pt-6">
+      <div v-for="i in 3" :key="`skel-section-${i}`" class="mb-10">
+        <v-skeleton-loader type="heading" width="240" class="mb-4 bg-transparent" />
+        <div class="d-flex overflow-hidden ga-4">
+          <v-skeleton-loader v-for="n in 8" :key="`skel-card-${n}`" type="image" width="150" height="225" class="rounded-xl flex-shrink-0" />
         </div>
       </div>
     </div>
 
     <div v-else>
-      <!-- Imposing Full-Bleed Spotlight Hero -->
-      <section v-if="spotlightItems.length > 0" class="hero-spotlight-wrapper mb-6">
-        <v-carousel
-          cycle
-          interval="9000"
-          height="100%"
-          hide-delimiter-background
-          show-arrows="hover"
-          transition="fade-transition"
-          reverse-transition="fade-transition"
-          class="spotlight-carousel"
-        >
-          <v-carousel-item
-            v-for="item in spotlightItems"
-            :key="`spotlight-${item.media_type}-${item.id}`"
-          >
-            <div class="spotlight-slide" @click="router.push(`/${item.media_type}/${item.id}`)">
-              <div
-                class="spotlight-backdrop"
-                :style="{
-                  backgroundImage: `url(${
-                    item.backdrop_path
-                      ? `https://image.tmdb.org/t/p/original${item.backdrop_path}`
-                      : item.poster_path
-                      ? `https://image.tmdb.org/t/p/w500${item.poster_path}`
-                      : noPoster
-                  })`
-                }"
-              ></div>
-              <div class="spotlight-grad-left"></div>
-              <div class="spotlight-grad-bottom"></div>
-              <div class="spotlight-bottom-blur"></div>
-
-              <v-container class="spotlight-content-container">
-                <div class="spotlight-inner">
-                  <div class="d-flex align-center flex-wrap ga-2 mb-4">
-                    <span class="featured-pill">{{ $t('home.featured') }}</span>
-                    <span class="meta-pill">
-                      {{ item.media_type === 'serie' ? $t('common.series').toUpperCase() : $t('common.movie').toUpperCase() }}
-                    </span>
-                    <span v-if="item.releaseYear || item.release_date || item.first_air_date" class="meta-pill">
-                      {{ item.releaseYear || (item.release_date || item.first_air_date).split('-')[0] }}
-                    </span>
-                    <span v-if="item.vote_average > 0" class="meta-pill meta-pill-score">
-                      <v-icon size="14" color="#fbbf24" class="mr-1">mdi-star</v-icon>
-                      {{ (Math.round(item.vote_average * 10) / 10).toFixed(1).replace('.', ',') }} {{ $t('common.tmdb') }}
-                    </span>
-                  </div>
-
-                  <div class="mb-3">
-                    <img
-                      v-if="item.logoPath"
-                      :src="`https://image.tmdb.org/t/p/w500${item.logoPath}`"
-                      :alt="item.title || item.name"
-                      class="spotlight-logo"
-                    />
-                    <h1 v-else class="spotlight-title">
-                      {{ item.title || item.name }}
-                    </h1>
-                  </div>
-
-                  <p v-if="formatSpotlightMeta(item)" class="spotlight-meta mb-3">
-                    {{ formatSpotlightMeta(item) }}
-                  </p>
-
-                  <p class="spotlight-overview mb-6">
-                    {{ item.overview || $t('common.noDescription') }}
-                  </p>
-
-                  <div class="d-flex align-center flex-wrap ga-3">
-                    <v-btn
-                      color="#8C52FF"
-                      variant="flat"
-                      rounded="lg"
-                      height="46"
-                      class="px-6 font-weight-bold text-none spotlight-primary-btn"
-                      @click.stop="router.push(`/${item.media_type}/${item.id}`)"
-                    >
-                      <v-icon start size="20">mdi-information-outline</v-icon>
-                      {{ $t('common.details') }}
-                    </v-btn>
-
-                    <v-btn
-                      variant="flat"
-                      rounded="lg"
-                      height="46"
-                      class="px-5 font-weight-semibold text-none spotlight-glass-btn"
-                      @click.stop="addToWatchlist(item, $event)"
-                    >
-                      <v-icon start size="20">{{ getStatusInfo(item).icon }}</v-icon>
-                      <span>{{ getStatusInfo(item).text }}</span>
-                    </v-btn>
-                  </div>
-                </div>
-              </v-container>
-            </div>
-          </v-carousel-item>
-        </v-carousel>
-      </section>
-
       <!-- Original Filter Toggle -->
       <div class="d-flex justify-end px-4 px-md-8 mb-6 toggle-container">
         <v-btn-toggle
@@ -538,26 +563,35 @@ onMounted(loadAllData);
         </v-btn-toggle>
       </div>
 
-      <!-- Section Votre suivi (Original Style) -->
+      <!-- Section Votre suivi -->
       <div v-if="authStore.showWatchlistOnMainPage && actionItems.length > 0" class="pb-8">
         <div class="d-flex align-center justify-space-between section-header">
-          <h1 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.followUp') }}</h1>
+          <h2 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.followUp') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" @click="scroll(sliderActions, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" @click="scroll(sliderActions, 'next')"></v-btn>
+            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderActions, 'prev')"></v-btn>
+            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderActions, 'next')"></v-btn>
           </div>
         </div>
 
         <v-slide-group ref="sliderActions" :show-arrows="false" class="full-width-slide">
           <v-slide-group-item v-for="item in actionItems" :key="`action-item-${item.type}-${item.id}`">
             <div class="card-container ma-4">
-              <div class="border-wrapper">
+              <div class="border-wrapper" :title="item.data.title || item.data.name">
                 <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.type}/${item.id}`)">
-                  <v-tooltip activator="parent" location="bottom">{{ item.data.title || item.data.name }}</v-tooltip>
-                  <v-img :src="item.data.posterUrl ? `https://image.tmdb.org/t/p/w500${item.data.posterUrl}` : noPoster" cover aspect-ratio="2/3" class="movie-img"></v-img>
+                  <img
+                    :src="posterSrc(item.data.posterUrl)"
+                    :srcset="posterSrcset(item.data.posterUrl)"
+                    sizes="150px"
+                    :alt="item.data.title || item.data.name"
+                    width="150"
+                    height="225"
+                    loading="lazy"
+                    decoding="async"
+                    class="movie-img"
+                  />
 
                   <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.type === 'serie' ? '#8C52FF' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
+                    <v-chip size="x-small" variant="flat" :color="item.type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
                       {{ item.type === 'serie' ? $t('common.series') : $t('common.movie') }}
                     </v-chip>
                   </div>
@@ -566,7 +600,7 @@ onMounted(loadAllData);
                     <v-chip
                       v-if="item.hasNewEpisodes"
                       size="x-small"
-                      color="#FF528C"
+                      color="#C2185B"
                       variant="flat"
                       class="text-white font-weight-bold shadow-badge"
                       :title="item.latestEpisodeCode ? `${item.isNewSeason ? $t('home.newSeason') : $t('home.newEpisode')} (${item.latestEpisodeCode})` : ''"
@@ -577,7 +611,7 @@ onMounted(loadAllData);
                     <v-chip
                       v-else-if="item.notifType === 'WORK_RELEASED'"
                       size="x-small"
-                      color="success"
+                      color="#15803D"
                       variant="flat"
                       class="text-white font-weight-bold shadow-badge"
                     >
@@ -587,7 +621,7 @@ onMounted(loadAllData);
                     <v-chip
                       v-else-if="item.notifType === 'FAVORITE_PERSON_RELEASE'"
                       size="x-small"
-                      color="#8C52FF"
+                      color="#7030F0"
                       variant="flat"
                       class="text-white font-weight-bold shadow-badge"
                       :title="item.personName"
@@ -595,23 +629,24 @@ onMounted(loadAllData);
                       <v-icon start icon="mdi-heart" size="12"></v-icon>
                       {{ item.personName || $t('notifications.favRelease') }}
                     </v-chip>
-                    <v-chip v-else size="x-small" :color="item.status === 'WATCHING' ? 'info' : 'success'" variant="flat" class="text-white font-weight-bold shadow-badge">
+                    <v-chip v-else size="x-small" :color="item.status === 'WATCHING' ? '#0369A1' : '#15803D'" variant="flat" class="text-white font-weight-bold shadow-badge">
                       <v-icon start :icon="item.status === 'WATCHING' ? 'mdi-play-circle-outline' : 'mdi-star-outline'" size="12"></v-icon>
                       {{ item.status === 'WATCHING' ? $t('home.watching') : $t('common.rating') }}
                     </v-chip>
                   </div>
 
                   <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-arrow-right" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" v-tooltip="$t('common.details')" @click.stop="$router.push(`/${item.type}/${item.id}`)"></v-btn>
+                    <v-btn icon="mdi-arrow-right" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.data.title || item.data.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)"></v-btn>
                     <v-btn
                       v-if="item.hasNewEpisodes"
                       icon="mdi-play-circle-outline"
-                      color="#8C52FF"
+                      color="#7030F0"
                       variant="flat"
                       density="comfortable"
                       class="elevation-4 no-focus hover-scale text-white"
                       :ripple="false"
-                      v-tooltip="$t('home.resumeWatching')"
+                      :title="$t('home.resumeWatching')"
+                      :aria-label="`${$t('home.resumeWatching')} — ${item.data.title || item.data.name}`"
                       @click.stop="markSerieAsWatching(item, $event)"
                     ></v-btn>
                   </div>
@@ -622,30 +657,39 @@ onMounted(loadAllData);
         </v-slide-group>
       </div>
 
-      <!-- Section Recommandations (Original Style) -->
+      <!-- Section Recommandations -->
       <div v-if="filteredRecommendations.length > 0" class="pb-8">
         <div class="d-flex align-center justify-space-between section-header">
-          <h1 class="text-h5 font-weight-bold mb-2 section-title d-flex align-center">
+          <h2 class="text-h5 font-weight-bold mb-2 section-title d-flex align-center">
             <v-icon color="#8C52FF" class="mr-2" size="28">mdi-star-shooting</v-icon>
             {{ $t('home.recommended') }}
-            <v-btn icon="mdi-refresh" variant="text" size="small" color="#8C52FF" class="ml-2 no-focus hover-scale" :ripple="false" :loading="loadingRecs" @click="refreshRecommendations"></v-btn>
-          </h1>
+            <v-btn icon="mdi-refresh" variant="text" size="small" color="#8C52FF" class="ml-2 no-focus hover-scale" :ripple="false" :loading="loadingRecs" :aria-label="$t('common.refresh')" :title="$t('common.refresh')" @click="refreshRecommendations"></v-btn>
+          </h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" @click="scroll(sliderRecommendations, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" @click="scroll(sliderRecommendations, 'next')"></v-btn>
+            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderRecommendations, 'prev')"></v-btn>
+            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderRecommendations, 'next')"></v-btn>
           </div>
         </div>
 
         <v-slide-group ref="sliderRecommendations" :show-arrows="false" class="full-width-slide">
           <v-slide-group-item v-for="item in filteredRecommendations" :key="`rec-item-${item.type}-${item.id}`">
             <div class="card-container ma-4">
-              <div class="border-wrapper">
+              <div class="border-wrapper" :title="item.title || item.name">
                 <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.type}/${item.id}`)">
-                  <v-tooltip activator="parent" location="bottom">{{ item.title || item.name }}</v-tooltip>
-                  <v-img :src="item.posterPath ? `https://image.tmdb.org/t/p/w500${item.posterPath}` : noPoster" cover aspect-ratio="2/3" class="movie-img"></v-img>
+                  <img
+                    :src="posterSrc(item.posterPath)"
+                    :srcset="posterSrcset(item.posterPath)"
+                    sizes="150px"
+                    :alt="item.title || item.name"
+                    width="150"
+                    height="225"
+                    loading="lazy"
+                    decoding="async"
+                    class="movie-img"
+                  />
 
                   <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.type === 'serie' ? '#8C52FF' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
+                    <v-chip size="x-small" variant="flat" :color="item.type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
                       {{ item.type === 'serie' ? $t('common.series') : $t('common.movie') }}
                     </v-chip>
                   </div>
@@ -658,8 +702,8 @@ onMounted(loadAllData);
                   </div>
 
                   <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" v-tooltip="$t('common.details')" @click.stop="$router.push(`/${item.type}/${item.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" v-tooltip="getStatusInfo(item).text" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
+                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)"></v-btn>
+                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" :title="getStatusInfo(item).text" :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
                   </div>
                 </v-card>
               </div>
@@ -668,37 +712,46 @@ onMounted(loadAllData);
         </v-slide-group>
       </div>
 
-      <!-- Section Tendances (Original Style) -->
+      <!-- Section Tendances -->
       <div class="pb-8">
         <div class="d-flex align-center justify-space-between section-header">
-          <h1 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.trending') }}</h1>
+          <h2 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.trending') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" @click="scroll(sliderTrending, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" @click="scroll(sliderTrending, 'next')"></v-btn>
+            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderTrending, 'prev')"></v-btn>
+            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderTrending, 'next')"></v-btn>
           </div>
         </div>
 
         <v-slide-group ref="sliderTrending" :show-arrows="false" class="full-width-slide pt-4">
           <v-slide-group-item v-for="(item, index) in currentTrending" :key="`trend-${item.media_type}-${item.id}`">
             <div class="card-container ma-4">
-              <div class="border-wrapper">
+              <div class="border-wrapper" :title="item.title || item.name">
                 <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.media_type}/${item.id}`)">
-                  <v-tooltip activator="parent" location="bottom">{{ item.title || item.name }}</v-tooltip>
-                  <v-img :src="item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : noPoster" cover aspect-ratio="2/3" class="movie-img"></v-img>
+                  <img
+                    :src="posterSrc(item.poster_path)"
+                    :srcset="posterSrcset(item.poster_path)"
+                    sizes="150px"
+                    :alt="item.title || item.name"
+                    width="150"
+                    height="225"
+                    loading="lazy"
+                    decoding="async"
+                    class="movie-img"
+                  />
 
                   <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#8C52FF' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
+                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
                       {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
                     </v-chip>
                   </div>
 
                   <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" v-tooltip="$t('common.details')" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" v-tooltip="getStatusInfo(item).text" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
+                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
+                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" :title="getStatusInfo(item).text" :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
                   </div>
                 </v-card>
               </div>
-              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible">
+              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
                 <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
               </svg>
             </div>
@@ -706,37 +759,46 @@ onMounted(loadAllData);
         </v-slide-group>
       </div>
 
-      <!-- Section Populaires (Original Style) -->
+      <!-- Section Populaires -->
       <div class="pb-8">
         <div class="d-flex align-center justify-space-between section-header">
-          <h1 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.popular') }}</h1>
+          <h2 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.popular') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" @click="scroll(sliderPopular, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" @click="scroll(sliderPopular, 'next')"></v-btn>
+            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderPopular, 'prev')"></v-btn>
+            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderPopular, 'next')"></v-btn>
           </div>
         </div>
 
         <v-slide-group ref="sliderPopular" :show-arrows="false" class="full-width-slide">
           <v-slide-group-item v-for="(item, index) in currentPopular" :key="`pop-${item.media_type}-${item.id}`">
             <div class="card-container ma-4">
-              <div class="border-wrapper">
+              <div class="border-wrapper" :title="item.title || item.name">
                 <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.media_type}/${item.id}`)">
-                  <v-tooltip activator="parent" location="bottom">{{ item.title || item.name }}</v-tooltip>
-                  <v-img :src="item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : noPoster" cover aspect-ratio="2/3" class="movie-img"></v-img>
+                  <img
+                    :src="posterSrc(item.poster_path)"
+                    :srcset="posterSrcset(item.poster_path)"
+                    sizes="150px"
+                    :alt="item.title || item.name"
+                    width="150"
+                    height="225"
+                    loading="lazy"
+                    decoding="async"
+                    class="movie-img"
+                  />
 
                   <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#8C52FF' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
+                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
                       {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
                     </v-chip>
                   </div>
 
                   <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" v-tooltip="$t('common.details')" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" v-tooltip="getStatusInfo(item).text" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
+                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
+                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" :title="getStatusInfo(item).text" :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
                   </div>
                 </v-card>
               </div>
-              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible">
+              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
                 <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
               </svg>
             </div>
@@ -744,35 +806,44 @@ onMounted(loadAllData);
         </v-slide-group>
       </div>
 
-      <!-- Section En Salles (Original Style) -->
+      <!-- Section En Salles -->
       <div v-if="mediaType === 'movie' || mediaType === 'all'" class="pb-8">
         <div class="d-flex align-center justify-space-between section-header">
-          <h1 class="text-h5 font-weight-bold mb-2 section-title" :title="$t('home.releasedRecently')">{{ $t('home.theaters') }}</h1>
+          <h2 class="text-h5 font-weight-bold mb-2 section-title" :title="$t('home.releasedRecently')">{{ $t('home.theaters') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" @click="scroll(sliderInTheater, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" @click="scroll(sliderInTheater, 'next')"></v-btn>
+            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderInTheater, 'prev')"></v-btn>
+            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderInTheater, 'next')"></v-btn>
           </div>
         </div>
 
         <v-slide-group ref="sliderInTheater" :show-arrows="false" class="full-width-slide">
           <v-slide-group-item v-for="(movie, index) in filteredInTheaterMovies" :key="`in-theater-${movie.id}`">
             <div class="card-container ma-4">
-              <div class="border-wrapper">
+              <div class="border-wrapper" :title="movie.title || movie.name">
                 <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/movie/${movie.id}`)">
-                  <v-tooltip activator="parent" location="bottom">{{ movie.title || movie.name }}</v-tooltip>
-                  <v-img :src="movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : noPoster" cover aspect-ratio="2/3" class="movie-img"></v-img>
+                  <img
+                    :src="posterSrc(movie.poster_path)"
+                    :srcset="posterSrcset(movie.poster_path)"
+                    sizes="150px"
+                    :alt="movie.title || movie.name"
+                    width="150"
+                    height="225"
+                    loading="lazy"
+                    decoding="async"
+                    class="movie-img"
+                  />
 
                   <div v-if="mediaType === 'all'" class="badge-container pa-1">
                     <v-chip size="x-small" variant="flat" color="grey-darken-3" class="text-white font-weight-bold shadow-badge">{{ $t('common.movie') }}</v-chip>
                   </div>
 
                   <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" v-tooltip="$t('common.details')" @click.stop="$router.push(`/movie/${movie.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(movie).icon" :color="getStatusInfo(movie).btnColor" :variant="getStatusInfo(movie).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(movie).isOutlined, 'hover-scale': !getStatusInfo(movie).hasStatus }" :ripple="false" v-tooltip="getStatusInfo(movie).text" @click.stop="addToWatchlist(movie, $event)" :style="{ cursor: getStatusInfo(movie).hasStatus ? 'default' : 'pointer' }"></v-btn>
+                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${movie.title || movie.name}`" @click.stop="$router.push(`/movie/${movie.id}`)"></v-btn>
+                    <v-btn :icon="getStatusInfo(movie).icon" :color="getStatusInfo(movie).btnColor" :variant="getStatusInfo(movie).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(movie).isOutlined, 'hover-scale': !getStatusInfo(movie).hasStatus }" :ripple="false" :title="getStatusInfo(movie).text" :aria-label="`${getStatusInfo(movie).text} — ${movie.title || movie.name}`" @click.stop="addToWatchlist(movie, $event)" :style="{ cursor: getStatusInfo(movie).hasStatus ? 'default' : 'pointer' }"></v-btn>
                   </div>
                 </v-card>
               </div>
-              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible">
+              <svg class="ranking-number" viewBox="0 0 160 120" overflow="visible" aria-hidden="true">
                 <text x="0" y="105" class="svg-text">{{ index + 1 }}</text>
               </svg>
             </div>
@@ -780,39 +851,48 @@ onMounted(loadAllData);
         </v-slide-group>
       </div>
 
-      <!-- Section Bientôt (Original Style) -->
+      <!-- Section Bientôt -->
       <div v-if="currentUpcoming.length > 0" class="pb-8">
         <div class="d-flex align-center justify-space-between section-header">
-          <h1 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.upcoming') }}</h1>
+          <h2 class="text-h5 font-weight-bold mb-2 section-title">{{ $t('home.upcoming') }}</h2>
           <div class="navigation-arrows">
-            <v-btn icon="mdi-chevron-left" variant="text" size="small" @click="scroll(sliderUpcoming, 'prev')"></v-btn>
-            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" @click="scroll(sliderUpcoming, 'next')"></v-btn>
+            <v-btn icon="mdi-chevron-left" variant="text" size="small" :aria-label="$t('common.previous')" @click="scroll(sliderUpcoming, 'prev')"></v-btn>
+            <v-btn icon="mdi-chevron-right" variant="text" size="small" class="mr-n2" :aria-label="$t('common.next')" @click="scroll(sliderUpcoming, 'next')"></v-btn>
           </div>
         </div>
 
         <v-slide-group ref="sliderUpcoming" :show-arrows="false" class="full-width-slide">
           <v-slide-group-item v-for="item in currentUpcoming" :key="`upcoming-${item.media_type}-${item.id}`">
             <div class="card-container ma-4">
-              <div class="border-wrapper">
+              <div class="border-wrapper" :title="item.title || item.name">
                 <v-card class="movie-card" rounded="l" width="150" flat @click="$router.push(`/${item.media_type}/${item.id}`)">
-                  <v-tooltip activator="parent" location="bottom">{{ item.title || item.name }}</v-tooltip>
-                  <v-img :src="item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : noPoster" cover aspect-ratio="2/3" class="movie-img"></v-img>
+                  <img
+                    :src="posterSrc(item.poster_path)"
+                    :srcset="posterSrcset(item.poster_path)"
+                    sizes="150px"
+                    :alt="item.title || item.name"
+                    width="150"
+                    height="225"
+                    loading="lazy"
+                    decoding="async"
+                    class="movie-img"
+                  />
 
                   <div v-if="mediaType === 'all'" class="badge-container pa-1">
-                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#8C52FF' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
+                    <v-chip size="x-small" variant="flat" :color="item.media_type === 'serie' ? '#7030F0' : 'grey-darken-3'" class="text-white font-weight-bold shadow-badge">
                       {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
                     </v-chip>
                   </div>
 
                   <div class="badge-container-bottom pa-1">
-                    <v-chip size="x-small" color="#8C52FF" variant="flat" class="text-white font-weight-bold shadow-badge">
+                    <v-chip size="x-small" color="#7030F0" variant="flat" class="text-white font-weight-bold shadow-badge">
                       {{ formatShortDate(item.upcomingDate) }}
                     </v-chip>
                   </div>
 
                   <div class="quick-actions-overlay d-flex flex-column align-center justify-center ga-3">
-                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" v-tooltip="$t('common.details')" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
-                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" v-tooltip="getStatusInfo(item).text" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
+                    <v-btn icon="mdi-play" color="white" variant="flat" density="comfortable" class="elevation-4 no-focus hover-scale" :ripple="false" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)"></v-btn>
+                    <v-btn :icon="getStatusInfo(item).icon" :color="getStatusInfo(item).btnColor" :variant="getStatusInfo(item).isOutlined ? 'outlined' : 'flat'" density="comfortable" class="no-focus" :class="{ 'quick-btn-border': getStatusInfo(item).isOutlined, 'hover-scale': !getStatusInfo(item).hasStatus }" :ripple="false" :title="getStatusInfo(item).text" :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`" @click.stop="addToWatchlist(item, $event)" :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"></v-btn>
                   </div>
                 </v-card>
               </div>
@@ -863,8 +943,10 @@ onMounted(loadAllData);
 .spotlight-backdrop {
   position: absolute;
   inset: 0;
-  background-size: cover;
-  background-position: center 20%;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
   transition: transform 6s ease;
   z-index: 0;
 }
@@ -955,6 +1037,7 @@ onMounted(loadAllData);
   max-height: 110px;
   max-width: min(440px, 82vw);
   width: auto;
+  height: auto;
   object-fit: contain;
   display: block;
   filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.6));
@@ -1078,6 +1161,8 @@ onMounted(loadAllData);
 }
 
 .movie-img {
+  display: block;
+  object-fit: cover;
   transition: transform 0.3s ease, filter 0.3s ease;
   width: 150px;
   height: 225px;
