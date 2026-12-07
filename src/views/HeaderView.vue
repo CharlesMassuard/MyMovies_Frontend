@@ -10,6 +10,8 @@ import logoDark from '../assets/logoMyMoviesTxt.webp';
 import logoWhite from '../assets/logoMyMoviesTxtWhite.webp';
 import ConfirmationDialog from '../components/ConfirmationDialog.vue';
 import NotificationBell from '../components/NotificationBell.vue';
+import SantaHat from '../components/SantaHat.vue';
+import { isHolidayActive } from '../utils/holidayTheme';
 
 const router = useRouter();
 const route = useRoute();
@@ -317,14 +319,16 @@ const returnMain = () => {
           </v-list>
         </v-menu>
 
-        <img
-          :src="activeLogo"
-          alt="MyMovies"
-          width="121"
-          height="42"
-          class="logo"
-          @click="returnMain"
-        />
+        <div class="logo-wrap" @click="returnMain">
+          <img
+            :src="activeLogo"
+            alt="MyMovies"
+            width="121"
+            height="42"
+            class="logo"
+          />
+          <SantaHat v-if="isHolidayActive" class="holiday-hat" />
+        </div>
 
         <nav class="nav-links d-none d-lg-flex">
           <router-link to="/" class="nav-link" active-class="nav-link-active" exact>
@@ -357,7 +361,7 @@ const returnMain = () => {
               v-model="searchQuery"
               type="text"
               class="search-input"
-              :placeholder="$t('header.searchPlaceholder')"
+              :placeholder="isHolidayActive ? $t('header.searchPlaceholderHoliday') : $t('header.searchPlaceholder')"
               :aria-label="$t('header.search')"
               autocomplete="off"
               @focus="handleSearchFocus"
@@ -459,11 +463,28 @@ const returnMain = () => {
             offset="10"
           >
             <template v-slot:activator="{ props }">
-              <button type="button" class="user-pill" :aria-label="$t('header.profile')" v-bind="props">
+              <button
+                type="button"
+                class="user-pill"
+                :class="{ 'user-pill-holiday': isHolidayActive }"
+                :aria-label="$t('header.profile')"
+                v-bind="props"
+              >
                 <div class="user-avatar">
                   <v-icon size="17" color="white">mdi-account</v-icon>
+                  <SantaHat v-if="isHolidayActive" class="avatar-holiday-hat" />
                 </div>
-                <span class="user-name d-none d-md-inline">{{ authStore.user?.pseudo }}</span>
+                <span class="user-name d-none d-md-inline">
+                  {{ authStore.user?.pseudo }}
+                </span>
+                <v-icon
+                  v-if="isHolidayActive"
+                  size="14"
+                  class="d-none d-md-inline holiday-snowflake-icon"
+                  aria-hidden="true"
+                >
+                  mdi-snowflake
+                </v-icon>
                 <v-icon size="16" class="d-none d-md-inline opacity-70">mdi-chevron-down</v-icon>
               </button>
             </template>
@@ -577,17 +598,34 @@ const returnMain = () => {
   color: inherit !important;
 }
 
+.logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
 .logo {
   height: 42px;
   width: auto;
   display: block;
   object-fit: contain;
-  cursor: pointer;
   transition: transform 0.2s ease;
 }
 
-.logo:hover {
+.logo-wrap:hover .logo {
   transform: scale(1.03);
+}
+
+.holiday-hat {
+  position: absolute;
+  top: -13px;
+  left: -2px;
+  width: 40px;
+  height: 26px;
+  pointer-events: none;
+  transform: rotate(-15deg);
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.4));
 }
 
 .nav-links {
@@ -899,7 +937,21 @@ const returnMain = () => {
   border-color: rgba(0, 0, 0, 0.1);
 }
 
+.user-pill-holiday {
+  border-color: rgba(125, 211, 252, 0.35) !important;
+  box-shadow: 0 0 12px rgba(220, 38, 38, 0.18);
+}
+
+.holiday-snowflake-icon {
+  color: #7dd3fc !important;
+}
+
+:root[data-theme='light'] .header-scrolled .holiday-snowflake-icon {
+  color: #0284c7 !important;
+}
+
 .user-avatar {
+  position: relative;
   width: 30px;
   height: 30px;
   border-radius: 50%;
@@ -907,6 +959,17 @@ const returnMain = () => {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.avatar-holiday-hat {
+  position: absolute;
+  top: -12px;
+  left: -1px;
+  width: 32px;
+  height: 21px;
+  pointer-events: none;
+  transform: rotate(-10deg);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
 }
 
 .profil-dropdown {
@@ -924,6 +987,13 @@ const returnMain = () => {
   .logo {
     height: 28px;
     width: auto;
+  }
+  .holiday-hat {
+    top: -9px;
+    left: -2px;
+    width: 28px;
+    height: 18px;
+    transform: rotate(-15deg);
   }
   .header-right-group {
     gap: 8px;

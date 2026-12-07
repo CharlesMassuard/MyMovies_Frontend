@@ -7,6 +7,7 @@ import { useNotificationStore } from '../stores/notifications';
 import apiClient from '../api/client';
 import { languagePreference, setLanguagePreference } from '../i18n';
 import { themePreference, setThemePreference } from '../plugins/vuetify';
+import { holidayPreference, setHolidayPreference } from '../utils/holidayTheme';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -35,6 +36,16 @@ const themeOptions = computed(() => [
 const updateTheme = (value) => {
   themeSelection.value = value;
   setThemePreference(value);
+};
+
+const holidayOptions = computed(() => [
+  { title: t('settings.holidayAuto'), value: 'auto', icon: 'mdi-calendar-star' },
+  { title: t('settings.holidayChristmas'), value: 'on', icon: 'mdi-snowflake' },
+  { title: t('settings.holidayOff'), value: 'off', icon: 'mdi-circle-off-outline' }
+]);
+
+const updateHolidayTheme = (value) => {
+  setHolidayPreference(value);
 };
 
 const changeWatchlistVisibilityOnMainPage = (value) => {
@@ -148,6 +159,26 @@ const confirmDeleteUser = async () => {
               </button>
             </div>
             <div class="text-caption opacity-60 mt-2">{{ $t('profile.themeHelp') }}</div>
+          </div>
+
+          <v-divider class="my-5 opacity-10" />
+
+          <div>
+            <div class="text-caption font-weight-medium opacity-75 mb-2">{{ $t('settings.holidayLabel') }}</div>
+            <div class="theme-grid">
+              <button
+                v-for="opt in holidayOptions"
+                :key="opt.value"
+                type="button"
+                class="theme-option"
+                :class="{ 'theme-option-active': holidayPreference === opt.value }"
+                @click="updateHolidayTheme(opt.value)"
+              >
+                <v-icon size="18" class="mb-1">{{ opt.icon }}</v-icon>
+                <span class="text-caption font-weight-semibold">{{ opt.title }}</span>
+              </button>
+            </div>
+            <div class="text-caption opacity-60 mt-2">{{ $t('settings.holidayHelp') }}</div>
           </div>
         </v-card>
       </v-col>

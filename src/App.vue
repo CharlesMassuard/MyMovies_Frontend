@@ -9,19 +9,25 @@
       </v-main>
       <BackToTop />
       <GlobalTooltip />
+      <HolidayOverlay />
       <FooterView />
     </template>
   </v-app>
 </template>
 
 <script setup>
-  import { computed } from 'vue';
+  import { computed, watch } from 'vue';
   import { useRoute } from 'vue-router';
   import HeaderView from './views/HeaderView.vue';
   import FooterView from './views/FooterView.vue';
   import MaintenanceView from './views/MaintenanceView.vue';
   import BackToTop from './components/BackToTop.vue';
   import GlobalTooltip from './components/GlobalTooltip.vue';
+  import HolidayOverlay from './components/HolidayOverlay.vue';
+  import { isHolidayActive } from './utils/holidayTheme';
+  import { applyHolidayVuetifyColors } from './plugins/vuetify';
+
+  watch(isHolidayActive, (active) => applyHolidayVuetifyColors(active), { immediate: true });
 
   const route = useRoute();
   const isMaintenance = import.meta.env.VITE_APP_MAINTENANCE === 'true';

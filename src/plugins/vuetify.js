@@ -142,6 +142,17 @@ const vuetify = createVuetify({
   },
 })
 
+export const applyHolidayVuetifyColors = (active) => {
+  const darkPrimary = active ? '#dc2626' : '#8C52FF'
+  const lightPrimary = active ? '#b91c1c' : '#8C52FF'
+  const secondary = active ? '#f59e0b' : '#FF528C'
+
+  vuetify.theme.themes.value.dark.colors.primary = darkPrimary
+  vuetify.theme.themes.value.dark.colors.secondary = secondary
+  vuetify.theme.themes.value.light.colors.primary = lightPrimary
+  vuetify.theme.themes.value.light.colors.secondary = secondary
+}
+
 export const applyThemePreference = (preference = getThemePreference()) => {
   const normalizedPreference = validThemePreferences.includes(preference) ? preference : 'system'
   const activeTheme = normalizedPreference === 'system' ? getSystemTheme() : normalizedPreference

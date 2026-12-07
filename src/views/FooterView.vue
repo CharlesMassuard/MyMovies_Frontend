@@ -4,6 +4,7 @@ import { useTheme } from 'vuetify';
 import { useAuthStore } from '../stores/auth';
 import logoDark from '../assets/logoMyMoviesTxt.webp';
 import logoWhite from '../assets/logoMyMoviesTxtWhite.webp';
+import { isHolidayActive } from '../utils/holidayTheme';
 
 const theme = useTheme();
 const authStore = useAuthStore();
@@ -75,7 +76,11 @@ const activeLogo = computed(() =>
 
       <div class="footer-bottom d-flex flex-column flex-sm-row align-center justify-space-between ga-2 text-caption opacity-60">
         <span>&copy; {{ new Date().getFullYear() }} <strong>MyMovies</strong> — {{ $t('footer.rights') }}</span>
-        <span>mymovies.charlesmassuard.com</span>
+        <span v-if="isHolidayActive" class="d-inline-flex align-center ga-1 holiday-footer-greeting">
+          <v-icon size="15" class="holiday-snowflake-icon" aria-hidden="true">mdi-snowflake</v-icon>
+          <span>{{ $t('footer.holidayGreeting') }}</span>
+        </span>
+        <span v-else>mymovies.charlesmassuard.com</span>
       </div>
     </v-container>
   </footer>
@@ -164,5 +169,13 @@ const activeLogo = computed(() =>
   font-size: 0.72rem;
   line-height: 1.45;
   opacity: 0.65;
+}
+
+.holiday-snowflake-icon {
+  color: #7dd3fc !important;
+}
+
+:root[data-theme='light'] .holiday-snowflake-icon {
+  color: #0284c7 !important;
 }
 </style>

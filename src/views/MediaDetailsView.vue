@@ -71,6 +71,7 @@ const {
   statusBadge,
   logoPath,
   logoDimensions,
+  isChristmasWork,
   certification,
   directors,
   writers,
@@ -195,6 +196,7 @@ onUnmounted(() => {
         :posterPath="details.poster_path"
         :logoPath="logoPath"
         :logoDimensions="logoDimensions"
+        :isChristmas="isChristmasWork"
         :title="title"
         :isMovie="isMovie"
         :periodYears="periodYears"

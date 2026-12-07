@@ -1,11 +1,13 @@
 <script setup>
 import { ref } from 'vue';
+import { isHolidayActive } from '../../utils/holidayTheme';
 
 defineProps({
   backdropPath: String,
   posterPath: String,
   logoPath: String,
   logoDimensions: { type: Object, default: () => ({ width: 320, height: 96 }) },
+  isChristmas: { type: Boolean, default: false },
   title: { type: String, default: '' },
   isMovie: { type: Boolean, default: true },
   periodYears: { type: String, default: '' },
@@ -99,6 +101,11 @@ const shareLink = async () => {
           <span v-if="statusBadge" class="hero-pill">
             <span class="status-dot" :style="{ backgroundColor: statusBadge.color }"></span>
             {{ statusBadge.text }}
+          </span>
+
+          <span v-if="isHolidayActive && isChristmas" class="hero-pill hero-pill-christmas">
+            <v-icon size="14" color="#7dd3fc" class="mr-1">mdi-snowflake</v-icon>
+            {{ isMovie ? $t('media.christmasMovie') : $t('media.christmasSeries') }}
           </span>
         </div>
 
@@ -213,11 +220,11 @@ const shareLink = async () => {
           <!-- Catch-up Latest Episode Button (Series marked WATCHED with new aired episode) -->
           <v-btn
             v-if="hasNewEpisodeToCatchUp"
-            color="#FF528C"
+            color="#C2185B"
             variant="flat"
             rounded="lg"
             height="46"
-            class="px-5 font-weight-bold text-none"
+            class="px-5 font-weight-bold text-none text-white hero-catchup-btn"
             @click="$emit('watched-latest')"
           >
             <v-icon start size="20">mdi-check-circle-outline</v-icon>
@@ -374,6 +381,12 @@ const shareLink = async () => {
   background: rgba(251, 191, 36, 0.16);
   border-color: rgba(251, 191, 36, 0.3);
   color: #fde68a;
+}
+
+.hero-pill-christmas {
+  background: rgba(185, 28, 28, 0.28);
+  border-color: rgba(125, 211, 252, 0.42);
+  color: #e0f2fe;
 }
 
 .status-dot {
