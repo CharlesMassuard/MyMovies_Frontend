@@ -278,8 +278,8 @@
             :key="item.entryKey || `${item.type}-${item.data.id}`"
             cols="6" sm="4" md="3" lg="2" xl="2"
           >
-            <div class="card-container">
-              <div class="border-wrapper" :title="item.data.title || item.data.name">
+            <div class="card-container card-tooltip" :data-tooltip="item.data.title || item.data.name">
+              <div class="border-wrapper">
                 <v-card
                   class="movie-card"
                   rounded="l"

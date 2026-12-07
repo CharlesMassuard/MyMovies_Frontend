@@ -68,16 +68,29 @@ export function useMediaDetails(mediaType, mediaId) {
     return { text: s, color: '#8C52FF' };
   });
 
-  const logoPath = computed(() => {
+  const preferredLogo = computed(() => {
     const logos = details.value.images?.logos;
     if (!Array.isArray(logos) || logos.length === 0) return null;
     const currentLang = locale.value === 'en' ? 'en' : 'fr';
-    const preferred =
+    return (
       logos.find(l => l.iso_639_1 === currentLang) ||
       logos.find(l => l.iso_639_1 === 'en') ||
       logos.find(l => !l.iso_639_1) ||
-      logos[0];
-    return preferred?.file_path || null;
+      logos[0]
+    );
+  });
+
+  const logoPath = computed(() => preferredLogo.value?.file_path || null);
+
+  const logoDimensions = computed(() => {
+    const l = preferredLogo.value;
+    if (l?.width > 0 && l?.height > 0) {
+      const ratio = l.width / l.height;
+      const h = Math.min(115, Math.round(420 / ratio));
+      const w = Math.min(420, Math.round(h * ratio));
+      return { width: w, height: h };
+    }
+    return { width: 320, height: 96 };
   });
 
   const certification = computed(() => {
@@ -592,6 +605,7 @@ export function useMediaDetails(mediaType, mediaId) {
     isReleased,
     statusBadge,
     logoPath,
+    logoDimensions,
     certification,
     directors,
     writers,

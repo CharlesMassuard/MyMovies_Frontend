@@ -89,8 +89,8 @@ const scrollTrack = (dir) => {
       </div>
 
       <div class="d-flex ga-2">
-        <v-btn icon="mdi-chevron-left" variant="tonal" size="small" rounded="circle" @click="scrollTrack('prev')" />
-        <v-btn icon="mdi-chevron-right" variant="tonal" size="small" rounded="circle" @click="scrollTrack('next')" />
+        <v-btn icon="mdi-chevron-left" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.previous')" @click="scrollTrack('prev')" />
+        <v-btn icon="mdi-chevron-right" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.next')" @click="scrollTrack('next')" />
       </div>
     </div>
 
@@ -150,7 +150,7 @@ const scrollTrack = (dir) => {
 }
 
 .mode-btn-active {
-  background: #8C52FF;
+  background: #7030F0;
   color: #ffffff;
   opacity: 1;
 }

@@ -8,6 +8,7 @@
         <router-view />
       </v-main>
       <BackToTop />
+      <GlobalTooltip />
       <FooterView />
     </template>
   </v-app>
@@ -20,6 +21,7 @@
   import FooterView from './views/FooterView.vue';
   import MaintenanceView from './views/MaintenanceView.vue';
   import BackToTop from './components/BackToTop.vue';
+  import GlobalTooltip from './components/GlobalTooltip.vue';
 
   const route = useRoute();
   const isMaintenance = import.meta.env.VITE_APP_MAINTENANCE === 'true';
@@ -38,6 +40,7 @@
 <style scoped>
 .main-shell {
   min-height: 100vh;
+  transition: none !important;
 }
 
 .main-with-header-offset {

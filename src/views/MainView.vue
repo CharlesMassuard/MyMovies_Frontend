@@ -19,6 +19,34 @@ const loadingCarousels = ref(true);
 const activeSpotlightIdx = ref(0);
 const slideDirection = ref('next');
 let spotlightTimer = null;
+let touchStartX = 0;
+let touchStartY = 0;
+let justSwiped = false;
+
+const onHeroTouchStart = (e) => {
+  const t0 = e.changedTouches?.[0];
+  if (!t0) return;
+  touchStartX = t0.clientX;
+  touchStartY = t0.clientY;
+  justSwiped = false;
+};
+
+const onHeroTouchEnd = (e) => {
+  const t0 = e.changedTouches?.[0];
+  if (!t0) return;
+  const dx = t0.clientX - touchStartX;
+  const dy = t0.clientY - touchStartY;
+  if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    justSwiped = true;
+    stepSpotlight(dx < 0 ? 1 : -1);
+    setTimeout(() => { justSwiped = false; }, 300);
+  }
+};
+
+const openActiveSpotlight = (item) => {
+  if (justSwiped) return;
+  router.push(`/${item.media_type}/${item.id}`);
+};
 
 // Compact 150x225 cards use w185 (~12-18 KiB vs ~55 KiB for w342 on Mobile 4G)
 const posterSrc = (path) => (path ? `https://image.tmdb.org/t/p/w185${path}` : noPoster);
@@ -445,12 +473,17 @@ onUnmounted(() => clearInterval(spotlightTimer));
       </div>
     </div>
 
-    <section v-else-if="activeSpotlight" class="hero-spotlight-wrapper mb-6">
+    <section
+      v-else-if="activeSpotlight"
+      class="hero-spotlight-wrapper mb-6"
+      @touchstart.passive="onHeroTouchStart"
+      @touchend.passive="onHeroTouchEnd"
+    >
       <transition :name="slideDirection === 'next' ? 'spotlight-next' : 'spotlight-prev'">
         <div
           :key="`slide-${activeSpotlight.media_type}-${activeSpotlight.id}`"
           class="spotlight-slide"
-          @click="router.push(`/${activeSpotlight.media_type}/${activeSpotlight.id}`)"
+          @click="openActiveSpotlight(activeSpotlight)"
         >
           <img
             class="spotlight-backdrop"
@@ -629,8 +662,8 @@ onUnmounted(() => clearInterval(spotlightTimer));
         </div>
 
         <div ref="sliderActions" class="poster-track">
-          <div v-for="item in actionItems" :key="`action-item-${item.type}-${item.id}`" class="card-container">
-            <div class="border-wrapper" :title="item.data.title || item.data.name">
+          <div v-for="item in actionItems" :key="`action-item-${item.type}-${item.id}`" class="card-container card-tooltip" :data-tooltip="item.data.title || item.data.name">
+            <div class="border-wrapper">
               <div class="movie-card" @click="$router.push(`/${item.type}/${item.id}`)">
                 <img
                   :src="posterSrc(item.data.posterUrl)"
@@ -672,14 +705,14 @@ onUnmounted(() => clearInterval(spotlightTimer));
                 </div>
 
                 <div class="quick-actions-overlay">
-                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.data.title || item.data.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :data-tooltip="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.data.title || item.data.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)">
                     <i class="mdi mdi-arrow-right" aria-hidden="true"></i>
                   </button>
                   <button
                     v-if="item.hasNewEpisodes"
                     type="button"
                     class="qa-btn qa-btn-purple hover-scale"
-                    :title="$t('home.resumeWatching')"
+                    :data-tooltip="$t('home.resumeWatching')"
                     :aria-label="`${$t('home.resumeWatching')} — ${item.data.title || item.data.name}`"
                     @click.stop="markSerieAsWatching(item, $event)"
                   >
@@ -721,8 +754,8 @@ onUnmounted(() => clearInterval(spotlightTimer));
         </div>
 
         <div ref="sliderRecommendations" class="poster-track">
-          <div v-for="item in filteredRecommendations" :key="`rec-item-${item.type}-${item.id}`" class="card-container">
-            <div class="border-wrapper" :title="item.title || item.name">
+          <div v-for="item in filteredRecommendations" :key="`rec-item-${item.type}-${item.id}`" class="card-container card-tooltip" :data-tooltip="item.title || item.name">
+            <div class="border-wrapper">
               <div class="movie-card" @click="$router.push(`/${item.type}/${item.id}`)">
                 <img
                   :src="posterSrc(item.posterPath)"
@@ -748,14 +781,14 @@ onUnmounted(() => clearInterval(spotlightTimer));
                 </div>
 
                 <div class="quick-actions-overlay">
-                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :data-tooltip="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)">
                     <i class="mdi mdi-play" aria-hidden="true"></i>
                   </button>
                   <button
                     type="button"
                     class="qa-btn"
                     :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
-                    :title="getStatusInfo(item).text"
+                    :data-tooltip="getStatusInfo(item).text"
                     :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
                     :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
                     @click.stop="addToWatchlist(item, $event)"
@@ -784,8 +817,8 @@ onUnmounted(() => clearInterval(spotlightTimer));
         </div>
 
         <div ref="sliderTrending" class="poster-track poster-track-ranked">
-          <div v-for="(item, index) in currentTrending" :key="`trend-${item.media_type}-${item.id}`" class="card-container">
-            <div class="border-wrapper" :title="item.title || item.name">
+          <div v-for="(item, index) in currentTrending" :key="`trend-${item.media_type}-${item.id}`" class="card-container card-tooltip" :data-tooltip="item.title || item.name">
+            <div class="border-wrapper">
               <div class="movie-card" @click="$router.push(`/${item.media_type}/${item.id}`)">
                 <img
                   :src="posterSrc(item.poster_path)"
@@ -804,14 +837,14 @@ onUnmounted(() => clearInterval(spotlightTimer));
                 </div>
 
                 <div class="quick-actions-overlay">
-                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :data-tooltip="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
                     <i class="mdi mdi-play" aria-hidden="true"></i>
                   </button>
                   <button
                     type="button"
                     class="qa-btn"
                     :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
-                    :title="getStatusInfo(item).text"
+                    :data-tooltip="getStatusInfo(item).text"
                     :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
                     :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
                     @click.stop="addToWatchlist(item, $event)"
@@ -843,8 +876,8 @@ onUnmounted(() => clearInterval(spotlightTimer));
         </div>
 
         <div ref="sliderPopular" class="poster-track poster-track-ranked">
-          <div v-for="(item, index) in currentPopular" :key="`pop-${item.media_type}-${item.id}`" class="card-container">
-            <div class="border-wrapper" :title="item.title || item.name">
+          <div v-for="(item, index) in currentPopular" :key="`pop-${item.media_type}-${item.id}`" class="card-container card-tooltip" :data-tooltip="item.title || item.name">
+            <div class="border-wrapper">
               <div class="movie-card" @click="$router.push(`/${item.media_type}/${item.id}`)">
                 <img
                   :src="posterSrc(item.poster_path)"
@@ -863,14 +896,14 @@ onUnmounted(() => clearInterval(spotlightTimer));
                 </div>
 
                 <div class="quick-actions-overlay">
-                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :data-tooltip="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
                     <i class="mdi mdi-play" aria-hidden="true"></i>
                   </button>
                   <button
                     type="button"
                     class="qa-btn"
                     :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
-                    :title="getStatusInfo(item).text"
+                    :data-tooltip="getStatusInfo(item).text"
                     :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
                     :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
                     @click.stop="addToWatchlist(item, $event)"
@@ -902,8 +935,8 @@ onUnmounted(() => clearInterval(spotlightTimer));
         </div>
 
         <div ref="sliderInTheater" class="poster-track poster-track-ranked">
-          <div v-for="(movie, index) in filteredInTheaterMovies" :key="`in-theater-${movie.id}`" class="card-container">
-            <div class="border-wrapper" :title="movie.title || movie.name">
+          <div v-for="(movie, index) in filteredInTheaterMovies" :key="`in-theater-${movie.id}`" class="card-container card-tooltip" :data-tooltip="movie.title || movie.name">
+            <div class="border-wrapper">
               <div class="movie-card" @click="$router.push(`/movie/${movie.id}`)">
                 <img
                   :src="posterSrc(movie.poster_path)"
@@ -920,14 +953,14 @@ onUnmounted(() => clearInterval(spotlightTimer));
                 </div>
 
                 <div class="quick-actions-overlay">
-                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${movie.title || movie.name}`" @click.stop="$router.push(`/movie/${movie.id}`)">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :data-tooltip="$t('common.details')" :aria-label="`${$t('common.details')} — ${movie.title || movie.name}`" @click.stop="$router.push(`/movie/${movie.id}`)">
                     <i class="mdi mdi-play" aria-hidden="true"></i>
                   </button>
                   <button
                     type="button"
                     class="qa-btn"
                     :class="[getStatusInfo(movie).btnClass, { 'hover-scale': !getStatusInfo(movie).hasStatus }]"
-                    :title="getStatusInfo(movie).text"
+                    :data-tooltip="getStatusInfo(movie).text"
                     :aria-label="`${getStatusInfo(movie).text} — ${movie.title || movie.name}`"
                     :style="{ cursor: getStatusInfo(movie).hasStatus ? 'default' : 'pointer' }"
                     @click.stop="addToWatchlist(movie, $event)"
@@ -959,8 +992,8 @@ onUnmounted(() => clearInterval(spotlightTimer));
         </div>
 
         <div ref="sliderUpcoming" class="poster-track">
-          <div v-for="item in currentUpcoming" :key="`upcoming-${item.media_type}-${item.id}`" class="card-container">
-            <div class="border-wrapper" :title="item.title || item.name">
+          <div v-for="item in currentUpcoming" :key="`upcoming-${item.media_type}-${item.id}`" class="card-container card-tooltip" :data-tooltip="item.title || item.name">
+            <div class="border-wrapper">
               <div class="movie-card" @click="$router.push(`/${item.media_type}/${item.id}`)">
                 <img
                   :src="posterSrc(item.poster_path)"
@@ -985,14 +1018,14 @@ onUnmounted(() => clearInterval(spotlightTimer));
                 </div>
 
                 <div class="quick-actions-overlay">
-                  <button type="button" class="qa-btn qa-btn-white hover-scale" :title="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :data-tooltip="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
                     <i class="mdi mdi-play" aria-hidden="true"></i>
                   </button>
                   <button
                     type="button"
                     class="qa-btn"
                     :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
-                    :title="getStatusInfo(item).text"
+                    :data-tooltip="getStatusInfo(item).text"
                     :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
                     :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
                     @click.stop="addToWatchlist(item, $event)"
@@ -1631,8 +1664,14 @@ onUnmounted(() => clearInterval(spotlightTimer));
     min-height: 480px;
   }
   .hero-arrow {
-    display: none;
+    opacity: 0.78;
+    width: 34px;
+    height: 34px;
+    font-size: 22px;
+    top: 38%;
   }
+  .hero-arrow-prev { left: 10px; }
+  .hero-arrow-next { right: 10px; }
   .quick-actions-overlay {
     display: none !important;
   }

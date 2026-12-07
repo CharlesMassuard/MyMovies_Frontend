@@ -39,11 +39,14 @@ const goToMovie = (id) => {
   <div class="saga-panel">
     <!-- Saga Header Banner -->
     <div class="saga-header-card rounded-xl overflow-hidden mb-8">
-      <div
+      <img
         v-if="collection.backdrop_path"
+        :src="`https://image.tmdb.org/t/p/w780${collection.backdrop_path}`"
+        :alt="collection.name"
+        loading="lazy"
+        decoding="async"
         class="saga-backdrop"
-        :style="{ backgroundImage: `url(https://image.tmdb.org/t/p/w1280${collection.backdrop_path})` }"
-      ></div>
+      />
       <div class="saga-backdrop-overlay"></div>
 
       <div class="saga-header-content pa-6 pa-md-8 d-flex flex-column flex-md-row align-start align-md-center ga-6">
@@ -59,7 +62,7 @@ const goToMovie = (id) => {
         />
         <div class="text-white">
           <div class="d-flex align-center ga-2 mb-2">
-            <v-chip size="x-small" color="#8C52FF" variant="flat" class="font-weight-bold text-uppercase">
+            <v-chip size="x-small" color="#7030F0" variant="flat" class="text-white font-weight-bold text-uppercase">
               {{ $t('media.saga') }}
             </v-chip>
             <span class="text-caption text-grey-lighten-2">
@@ -92,7 +95,8 @@ const goToMovie = (id) => {
         >
           <div class="poster-wrapper">
             <v-img
-              :src="part.poster_path ? `https://image.tmdb.org/t/p/w500${part.poster_path}` : noPoster"
+              :src="part.poster_path ? `https://image.tmdb.org/t/p/w342${part.poster_path}` : noPoster"
+              :alt="part.title"
               aspect-ratio="2/3"
               cover
               class="bg-grey-darken-3"
@@ -139,8 +143,10 @@ const goToMovie = (id) => {
 .saga-backdrop {
   position: absolute;
   inset: 0;
-  background-size: cover;
-  background-position: center;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
   opacity: 0.45;
   z-index: 0;
 }
