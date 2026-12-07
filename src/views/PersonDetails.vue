@@ -655,12 +655,12 @@ watch(
   position: relative;
   z-index: 1;
   max-width: 1360px;
-  padding-top: 104px;
+  padding-top: calc(var(--header-total-height, 68px) + 36px);
 }
 
 .sidebar-col {
   position: sticky;
-  top: 88px;
+  top: calc(var(--header-total-height, 68px) + 20px);
   align-self: flex-start;
 }
 

@@ -336,6 +336,8 @@ const getStatusInfo = (item) => {
       return { icon: 'mdi-play-circle-outline', text: t('home.watching'), btnColor: 'info', isOutlined: false, hasStatus: true };
     case 'WATCHED':
       return { icon: 'mdi-check-all', text: t('home.watched'), btnColor: 'success', isOutlined: false, hasStatus: true };
+    case 'DROPPED':
+      return { icon: 'mdi-thumb-down-outline', text: t('common.dropped'), btnColor: 'error', isOutlined: false, hasStatus: true };
     default:
       return { icon: 'mdi-plus', text: t('home.added'), btnColor: 'white', isOutlined: true, hasStatus: false };
   }

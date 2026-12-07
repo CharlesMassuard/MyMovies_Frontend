@@ -261,7 +261,7 @@ const shareLink = async () => {
   max-height: 820px;
   display: flex;
   align-items: flex-end;
-  padding-top: 96px;
+  padding-top: calc(var(--header-total-height, 68px) + 28px);
   padding-bottom: 48px;
   overflow: hidden;
   background-color: #0b0c10;

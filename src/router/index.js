@@ -60,6 +60,12 @@ const routes = [
     meta: { public: false }
   },
   {
+    path: '/settings',
+    name: 'settings',
+    component: () => import('../views/SettingsView.vue'),
+    meta: { public: false }
+  },
+  {
     path: '/legal-notice',
     name: 'legalNotice',
     component: () => import('../views/LegalNoticeView.vue'),
@@ -119,6 +125,7 @@ router.afterEach((to) => {
     search: 'Recherche',
     library: 'Ma Bibliothèque',
     profil: 'Mon Profil',
+    settings: 'Paramètres',
     legalNotice: 'Mentions légales',
     privacyPolicy: 'Politique de confidentialité',
     login: 'Connexion'

@@ -36,6 +36,6 @@
 
 <style scoped>
 .main-with-header-offset {
-  padding-top: 68px !important;
+  padding-top: var(--header-total-height, 68px) !important;
 }
 </style>

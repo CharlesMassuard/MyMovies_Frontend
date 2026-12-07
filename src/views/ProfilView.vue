@@ -5,14 +5,12 @@ import { useAuthStore } from '../stores/auth';
 import apiClient from '../api/client';
 import { getApiErrorMessage } from '../utils/apiError';
 import router from '../router';
-import ConfirmationDialog from '../components/ConfirmationDialog.vue';
-import i18n, { languagePreference, setLanguagePreference } from '../i18n';
-import { themePreference, setThemePreference } from '../plugins/vuetify';
+import i18n from '../i18n';
 
 const authStore = useAuthStore();
 const { t } = useI18n();
 
-// User Stats
+// Detailed User Stats
 const statsLoading = ref(true);
 const userMovies = ref([]);
 const userSeries = ref([]);
@@ -33,11 +31,67 @@ const fetchStats = async () => {
   }
 };
 
+const formatDuration = (totalMinutes) => {
+  if (!totalMinutes || totalMinutes <= 0) return '0 h';
+  const hours = Math.floor(totalMinutes / 60);
+  if (hours >= 48) {
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return `${hours} h (${days} j ${remHours} h)`;
+  }
+  const mins = totalMinutes % 60;
+  return hours > 0 ? `${hours} h ${String(mins).padStart(2, '0')}` : `${mins} min`;
+};
+
 const stats = computed(() => {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+
+  const isSameYear = (d) => d && d.getFullYear() === currentYear;
+  const isSameMonth = (d) => d && d.getFullYear() === currentYear && d.getMonth() === currentMonth;
+
   const watchedMovies = userMovies.value.filter(i => i.status === 'WATCHED');
   const watchedSeries = userSeries.value.filter(i => i.status === 'WATCHED');
-  const totalMinutes = watchedMovies.reduce((acc, i) => acc + (i.movie?.duration || 0), 0);
-  const hours = Math.floor(totalMinutes / 60);
+  const watchingCount = [...userMovies.value, ...userSeries.value].filter(i => i.status === 'WATCHING').length;
+  const toWatchCount = [...userMovies.value, ...userSeries.value].filter(i => i.status === 'TO_WATCH').length;
+  const droppedCount = [...userMovies.value, ...userSeries.value].filter(i => i.status === 'DROPPED').length;
+
+  let totalMinutes = 0;
+  let monthMinutes = 0;
+  let yearMinutes = 0;
+  let totalWatchings = 0;
+  let monthWatchings = 0;
+  let yearWatchings = 0;
+
+  const recordWatch = (dateStr, durationMin) => {
+    totalWatchings += 1;
+    totalMinutes += durationMin;
+    if (!dateStr) return;
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime()) || d.getFullYear() <= 1970) return;
+    if (isSameYear(d)) {
+      yearWatchings += 1;
+      yearMinutes += durationMin;
+    }
+    if (isSameMonth(d)) {
+      monthWatchings += 1;
+      monthMinutes += durationMin;
+    }
+  };
+
+  watchedMovies.forEach(item => {
+    const dur = item.movie?.duration || 0;
+    recordWatch(item.dateViewed, dur);
+    (item.watchHistories || []).forEach(h => recordWatch(h.dateViewed, dur));
+  });
+
+  watchedSeries.forEach(item => {
+    // Estimate per-series runtime if stored; fallback to 0 so movie hours remain exact
+    const dur = item.serie?.duration || 0;
+    recordWatch(item.dateViewed, dur);
+    (item.watchHistories || []).forEach(h => recordWatch(h.dateViewed, dur));
+  });
 
   const rated = [...userMovies.value, ...userSeries.value].filter(i => i.rating && i.rating > 0);
   const avgRating =
@@ -45,54 +99,24 @@ const stats = computed(() => {
       ? (rated.reduce((acc, i) => acc + i.rating, 0) / rated.length).toFixed(1).replace('.', ',')
       : '—';
 
-  const genreCounts = {};
-  [...userMovies.value, ...userSeries.value].forEach(i => {
-    const types = i.movie?.types || i.serie?.types || [];
-    types.forEach(tp => {
-      const name = tp.name || tp;
-      if (name) genreCounts[name] = (genreCounts[name] || 0) + 1;
-    });
-  });
-  const topGenres = Object.entries(genreCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4)
-    .map(([name]) => name);
-
   return {
     moviesWatched: watchedMovies.length,
     seriesWatched: watchedSeries.length,
-    totalLibrary: userMovies.value.length + userSeries.value.length,
-    watchHours: hours,
+    watchingCount,
+    toWatchCount,
+    droppedCount,
+    totalWatchings,
+    monthWatchings,
+    yearWatchings,
+    totalDuration: formatDuration(totalMinutes),
+    monthDuration: formatDuration(monthMinutes),
+    yearDuration: formatDuration(yearMinutes),
     avgRating,
-    topGenres
+    ratedCount: rated.length
   };
 });
 
 onMounted(fetchStats);
-
-const languageSelection = ref(languagePreference());
-const languageOptions = computed(() => [
-  { title: t('language.auto'), value: 'auto' },
-  { title: t('language.french'), value: 'fr' },
-  { title: t('language.english'), value: 'en' }
-]);
-
-const updateLanguage = (value) => {
-  languageSelection.value = value;
-  setLanguagePreference(value);
-};
-
-const themeSelection = ref(themePreference());
-const themeOptions = computed(() => [
-  { title: t('theme.system'), value: 'system', icon: 'mdi-laptop' },
-  { title: t('theme.light'), value: 'light', icon: 'mdi-white-balance-sunny' },
-  { title: t('theme.dark'), value: 'dark', icon: 'mdi-weather-night' }
-]);
-
-const updateTheme = (value) => {
-  themeSelection.value = value;
-  setThemePreference(value);
-};
 
 const formatDate = (dateString) => {
   if (!dateString) return '—';
@@ -108,7 +132,6 @@ const userInitials = computed(() => {
 const dialogPseudo = ref(false);
 const dialogEmail = ref(false);
 const dialogPass = ref(false);
-const dialogConfirmation = ref(false);
 
 const tempPseudo = ref('');
 const tempEmail = ref('');
@@ -138,24 +161,15 @@ const newPasswordConfirmFocus = () => newPasswordConfirm.value?.focus();
 const savePseudo = async () => {
   try {
     errorMessage.value = '';
-    const token = localStorage.getItem('user_token');
     const newPseudo = (tempPseudo.value || '').trim();
-
     if (!newPseudo) {
       errorMessage.value = t('profile.enterUsername');
       return;
     }
 
     await apiClient.put('/auth/update/pseudo', { newPseudo });
-
     const updatedUser = { ...authStore.user, pseudo: newPseudo };
     authStore.setUser(updatedUser);
-
-    const storedUser = JSON.parse(localStorage.getItem('user'));
-    if (storedUser) {
-      storedUser.pseudo = newPseudo;
-      localStorage.setItem('user', JSON.stringify(storedUser));
-    }
 
     tempPseudo.value = '';
     dialogPseudo.value = false;
@@ -171,7 +185,6 @@ const savePseudo = async () => {
 const saveEmail = async () => {
   try {
     errorMessage.value = '';
-    const token = localStorage.getItem('user_token');
     const newMail = (tempEmail.value || '').trim();
     const currentPassword = (tempOldPass.value || '').trim();
 
@@ -179,17 +192,14 @@ const saveEmail = async () => {
       errorMessage.value = t('profile.enterEmail');
       return;
     }
-
     if (!/.+@.+\..+/.test(newMail)) {
       errorMessage.value = t('auth.invalidEmail');
       return;
     }
 
     const response = await apiClient.put('/auth/update/mail', { newMail, currentPassword });
-
     const newToken = response.data.token;
-    const updatedUser = { ...authStore.user, mail: newMail };
-    authStore.setUser(updatedUser);
+    authStore.setUser({ ...authStore.user, mail: newMail });
 
     if (newToken) {
       localStorage.setItem('user_token', newToken);
@@ -214,17 +224,14 @@ const saveEmail = async () => {
 const savePass = async () => {
   try {
     errorMessage.value = '';
-
     if (!tempOldPass.value || !tempPass.value) {
       errorMessage.value = t('profile.fillAll');
       return;
     }
-
     if (tempPass.value !== tempPassConfirm.value) {
       errorMessage.value = t('profile.passwordsMismatch');
       return;
     }
-
     if (tempPass.value.length < 6) {
       errorMessage.value = t('profile.newPasswordLength');
       return;
@@ -251,21 +258,6 @@ const savePass = async () => {
   }
 };
 
-const deleteUser = () => {
-  dialogConfirmation.value = true;
-};
-
-const confirmDeleteUser = async () => {
-  try {
-    await apiClient.delete('/auth/delete');
-
-    authStore.logout();
-    router.push('/');
-  } catch (error) {
-    console.error('Erreur lors de la suppression du compte :', error);
-  }
-};
-
 const closeDialogs = () => {
   dialogPseudo.value = false;
   dialogEmail.value = false;
@@ -276,10 +268,6 @@ const closeDialogs = () => {
   tempPass.value = '';
   tempPassConfirm.value = '';
   tempOldPass.value = '';
-};
-
-const changeWatchlistVisibilityOnMainPage = (value) => {
-  authStore.setShowWatchlistOnMainPage(value);
 };
 </script>
 
@@ -309,204 +297,171 @@ const changeWatchlistVisibilityOnMainPage = (value) => {
           </div>
         </div>
 
-        <v-btn
-          color="#8C52FF"
-          variant="flat"
-          rounded="pill"
-          prepend-icon="mdi-bookmark-multiple-outline"
-          class="text-none font-weight-semibold px-6"
-          @click="router.push('/library')"
-        >
-          {{ $t('header.library') }}
-        </v-btn>
+        <div class="d-flex flex-wrap ga-3">
+          <v-btn
+            color="#8C52FF"
+            variant="flat"
+            rounded="pill"
+            prepend-icon="mdi-bookmark-multiple-outline"
+            class="text-none font-weight-semibold px-5"
+            @click="router.push('/library')"
+          >
+            {{ $t('header.library') }}
+          </v-btn>
+          <v-btn
+            color="#8C52FF"
+            variant="tonal"
+            rounded="pill"
+            prepend-icon="mdi-cog-outline"
+            class="text-none font-weight-semibold px-5"
+            @click="router.push('/settings')"
+          >
+            {{ $t('profile.settings') }}
+          </v-btn>
+        </div>
       </div>
     </div>
 
-    <!-- Personal Stats Row -->
-    <v-row class="mb-6" dense>
+    <!-- Watch Time Stats (Total, Month, Year) -->
+    <h2 class="text-h6 font-weight-bold mb-4 d-flex align-center ga-2">
+      <v-icon color="#8C52FF" size="22">mdi-chart-bar</v-icon>
+      {{ $t('profile.statsTitle') }}
+    </h2>
+
+    <v-row class="mb-4" dense>
+      <v-col cols="12" sm="4">
+        <div class="stat-tile stat-highlight rounded-xl pa-5 h-100">
+          <div class="d-flex align-center justify-space-between mb-2">
+            <span class="stat-lbl">{{ $t('profile.statsWatchTime') }}</span>
+            <v-icon color="#8C52FF" size="22">mdi-clock-outline</v-icon>
+          </div>
+          <div class="stat-num">{{ statsLoading ? '—' : stats.totalDuration }}</div>
+          <div class="text-caption opacity-65 mt-1">
+            {{ statsLoading ? '' : `${stats.totalWatchings} ${$t('media.watchings')}` }}
+          </div>
+        </div>
+      </v-col>
+
+      <v-col cols="6" sm="4">
+        <div class="stat-tile rounded-xl pa-5 h-100">
+          <div class="d-flex align-center justify-space-between mb-2">
+            <span class="stat-lbl">{{ $t('profile.statsThisMonth') }}</span>
+            <v-icon color="#FF528C" size="22">mdi-calendar-month-outline</v-icon>
+          </div>
+          <div class="stat-num">{{ statsLoading ? '—' : stats.monthDuration }}</div>
+          <div class="text-caption opacity-65 mt-1">
+            {{ statsLoading ? '' : `${stats.monthWatchings} ${$t('media.watchings')}` }}
+          </div>
+        </div>
+      </v-col>
+
+      <v-col cols="6" sm="4">
+        <div class="stat-tile rounded-xl pa-5 h-100">
+          <div class="d-flex align-center justify-space-between mb-2">
+            <span class="stat-lbl">{{ $t('profile.statsThisYear') }}</span>
+            <v-icon color="#3b82f6" size="22">mdi-calendar-blank-outline</v-icon>
+          </div>
+          <div class="stat-num">{{ statsLoading ? '—' : stats.yearDuration }}</div>
+          <div class="text-caption opacity-65 mt-1">
+            {{ statsLoading ? '' : `${stats.yearWatchings} ${$t('media.watchings')}` }}
+          </div>
+        </div>
+      </v-col>
+    </v-row>
+
+    <v-row class="mb-8" dense>
       <v-col cols="6" sm="3">
         <div class="stat-tile rounded-xl pa-4">
-          <v-icon color="#8C52FF" size="22" class="mb-2">mdi-movie-check-outline</v-icon>
-          <div class="stat-num">{{ statsLoading ? '—' : stats.moviesWatched }}</div>
+          <v-icon color="#8C52FF" size="20" class="mb-2">mdi-movie-check-outline</v-icon>
+          <div class="stat-num-sm">{{ statsLoading ? '—' : stats.moviesWatched }}</div>
           <div class="stat-lbl">{{ $t('profile.statsMoviesWatched') }}</div>
         </div>
       </v-col>
       <v-col cols="6" sm="3">
         <div class="stat-tile rounded-xl pa-4">
-          <v-icon color="#8C52FF" size="22" class="mb-2">mdi-television-classic</v-icon>
-          <div class="stat-num">{{ statsLoading ? '—' : stats.seriesWatched }}</div>
+          <v-icon color="#8C52FF" size="20" class="mb-2">mdi-television-classic</v-icon>
+          <div class="stat-num-sm">{{ statsLoading ? '—' : stats.seriesWatched }}</div>
           <div class="stat-lbl">{{ $t('profile.statsSeriesWatched') }}</div>
         </div>
       </v-col>
       <v-col cols="6" sm="3">
         <div class="stat-tile rounded-xl pa-4">
-          <v-icon color="#8C52FF" size="22" class="mb-2">mdi-clock-outline</v-icon>
-          <div class="stat-num">{{ statsLoading ? '—' : `${stats.watchHours} h` }}</div>
-          <div class="stat-lbl">{{ $t('profile.statsWatchTime') }}</div>
+          <v-icon color="info" size="20" class="mb-2">mdi-play-circle-outline</v-icon>
+          <div class="stat-num-sm">{{ statsLoading ? '—' : stats.watchingCount }}</div>
+          <div class="stat-lbl">{{ $t('common.watching') }} · {{ stats.toWatchCount }} {{ $t('common.watch') }}</div>
         </div>
       </v-col>
       <v-col cols="6" sm="3">
         <div class="stat-tile rounded-xl pa-4">
-          <v-icon color="#fbbf24" size="22" class="mb-2">mdi-star</v-icon>
-          <div class="stat-num">{{ statsLoading ? '—' : stats.avgRating }}</div>
-          <div class="stat-lbl">{{ $t('profile.statsAvgRating') }}</div>
+          <v-icon color="#fbbf24" size="20" class="mb-2">mdi-star</v-icon>
+          <div class="stat-num-sm">{{ statsLoading ? '—' : stats.avgRating }}</div>
+          <div class="stat-lbl">{{ $t('profile.statsAvgRating') }} ({{ stats.ratedCount }})</div>
         </div>
       </v-col>
     </v-row>
 
-    <!-- Bento Grid -->
-    <v-row>
-      <!-- Left Column: Account & Security -->
-      <v-col cols="12" md="6">
-        <v-card class="bento-card rounded-xl pa-6 h-100" elevation="0">
-          <div class="d-flex align-center ga-3 mb-6">
-            <div class="section-icon">
-              <v-icon size="20" color="#8C52FF">mdi-shield-account-outline</v-icon>
-            </div>
-            <h2 class="text-h6 font-weight-bold">{{ $t('profile.accountSecurity') }}</h2>
+    <!-- Account & Security -->
+    <v-card class="bento-card rounded-xl pa-6" elevation="0">
+      <div class="d-flex align-center ga-3 mb-5">
+        <div class="section-icon">
+          <v-icon size="20" color="#8C52FF">mdi-shield-account-outline</v-icon>
+        </div>
+        <h2 class="text-h6 font-weight-bold">{{ $t('profile.accountSecurity') }}</h2>
+      </div>
+
+      <div class="account-rows">
+        <div class="account-row">
+          <div>
+            <div class="row-label">{{ $t('auth.username') }}</div>
+            <div class="row-value">{{ authStore.user?.pseudo }}</div>
           </div>
+          <v-btn
+            variant="tonal"
+            color="#8C52FF"
+            rounded="pill"
+            size="small"
+            class="text-none font-weight-semibold"
+            @click="dialogPseudo = true"
+          >
+            {{ $t('profile.editBtn') }}
+          </v-btn>
+        </div>
 
-          <div class="account-rows">
-            <div class="account-row">
-              <div>
-                <div class="row-label">{{ $t('auth.username') }}</div>
-                <div class="row-value">{{ authStore.user?.pseudo }}</div>
-              </div>
-              <v-btn
-                variant="tonal"
-                color="#8C52FF"
-                rounded="pill"
-                size="small"
-                class="text-none font-weight-semibold"
-                @click="dialogPseudo = true"
-              >
-                {{ $t('profile.editBtn') }}
-              </v-btn>
-            </div>
-
-            <div class="account-row">
-              <div>
-                <div class="row-label">{{ $t('auth.email') }}</div>
-                <div class="row-value">{{ authStore.user?.mail }}</div>
-              </div>
-              <v-btn
-                variant="tonal"
-                color="#8C52FF"
-                rounded="pill"
-                size="small"
-                class="text-none font-weight-semibold"
-                @click="dialogEmail = true"
-              >
-                {{ $t('profile.editBtn') }}
-              </v-btn>
-            </div>
-
-            <div class="account-row">
-              <div>
-                <div class="row-label">{{ $t('auth.password') }}</div>
-                <div class="row-value">••••••••••••</div>
-              </div>
-              <v-btn
-                variant="tonal"
-                color="#8C52FF"
-                rounded="pill"
-                size="small"
-                class="text-none font-weight-semibold"
-                @click="dialogPass = true"
-              >
-                {{ $t('profile.editBtn') }}
-              </v-btn>
-            </div>
+        <div class="account-row">
+          <div>
+            <div class="row-label">{{ $t('auth.email') }}</div>
+            <div class="row-value">{{ authStore.user?.mail }}</div>
           </div>
-        </v-card>
-      </v-col>
+          <v-btn
+            variant="tonal"
+            color="#8C52FF"
+            rounded="pill"
+            size="small"
+            class="text-none font-weight-semibold"
+            @click="dialogEmail = true"
+          >
+            {{ $t('profile.editBtn') }}
+          </v-btn>
+        </div>
 
-      <!-- Right Column: Preferences & Danger Zone -->
-      <v-col cols="12" md="6" class="d-flex flex-column ga-6">
-        <v-card class="bento-card rounded-xl pa-6" elevation="0">
-          <div class="d-flex align-center ga-3 mb-6">
-            <div class="section-icon">
-              <v-icon size="20" color="#8C52FF">mdi-tune-variant</v-icon>
-            </div>
-            <h2 class="text-h6 font-weight-bold">{{ $t('profile.settings') }}</h2>
+        <div class="account-row">
+          <div>
+            <div class="row-label">{{ $t('auth.password') }}</div>
+            <div class="row-value">••••••••••••</div>
           </div>
-
-          <!-- Language -->
-          <div class="mb-5">
-            <v-select
-              v-model="languageSelection"
-              :items="languageOptions"
-              item-title="title"
-              item-value="value"
-              :label="$t('language.label')"
-              :hint="$t('profile.languageHelp')"
-              persistent-hint
-              variant="outlined"
-              density="comfortable"
-              rounded="lg"
-              @update:model-value="updateLanguage"
-            />
-          </div>
-
-          <!-- Theme Selector Pills -->
-          <div class="mb-5">
-            <div class="text-caption font-weight-medium opacity-75 mb-2">{{ $t('theme.label') }}</div>
-            <div class="theme-grid">
-              <button
-                v-for="opt in themeOptions"
-                :key="opt.value"
-                type="button"
-                class="theme-option"
-                :class="{ 'theme-option-active': themeSelection === opt.value }"
-                @click="updateTheme(opt.value)"
-              >
-                <v-icon size="18" class="mb-1">{{ opt.icon }}</v-icon>
-                <span class="text-caption font-weight-semibold">{{ opt.title }}</span>
-              </button>
-            </div>
-            <div class="text-caption opacity-60 mt-2">{{ $t('profile.themeHelp') }}</div>
-          </div>
-
-          <v-divider class="my-4 opacity-10" />
-
-          <!-- Watchlist Visibility Switch -->
-          <div class="d-flex align-center justify-space-between ga-4">
-            <span class="text-body-2 font-weight-medium">{{ $t('profile.showMyWatchlist') }}</span>
-            <v-switch
-              v-model="authStore.showWatchlistOnMainPage"
-              color="#8C52FF"
-              hide-details
-              inset
-              @update:model-value="changeWatchlistVisibilityOnMainPage"
-            />
-          </div>
-        </v-card>
-
-        <!-- Danger Zone -->
-        <v-card class="bento-card danger-card rounded-xl pa-6" elevation="0">
-          <div class="d-flex flex-column flex-sm-row align-start align-sm-center justify-space-between ga-4">
-            <div>
-              <h3 class="text-subtitle-1 font-weight-bold text-error mb-1">
-                {{ $t('profile.dangerZone') }}
-              </h3>
-              <p class="text-caption opacity-75 mb-0">
-                {{ $t('media.deleteAccountQuestion') }}
-              </p>
-            </div>
-            <v-btn
-              color="error"
-              variant="tonal"
-              rounded="pill"
-              prepend-icon="mdi-delete-outline"
-              class="text-none font-weight-semibold flex-shrink-0"
-              @click="deleteUser()"
-            >
-              {{ $t('profile.deleteAccount') }}
-            </v-btn>
-          </div>
-        </v-card>
-      </v-col>
-    </v-row>
+          <v-btn
+            variant="tonal"
+            color="#8C52FF"
+            rounded="pill"
+            size="small"
+            class="text-none font-weight-semibold"
+            @click="dialogPass = true"
+          >
+            {{ $t('profile.editBtn') }}
+          </v-btn>
+        </div>
+      </div>
+    </v-card>
 
     <!-- Edit Username Dialog -->
     <v-dialog v-model="dialogPseudo" max-width="420">
@@ -616,15 +571,6 @@ const changeWatchlistVisibilityOnMainPage = (value) => {
   <v-snackbar v-model="snackbar" timeout="3000" color="success" variant="flat" rounded="pill">
     {{ snackbarText }}
   </v-snackbar>
-
-  <ConfirmationDialog
-    v-model="dialogConfirmation"
-    :title="$t('media.deleteAccount')"
-    :message="$t('media.deleteAccountQuestion')"
-    :confirm-text="$t('common.delete')"
-    :cancel-text="$t('common.cancel')"
-    @confirm="confirmDeleteUser"
-  />
 </template>
 
 <style scoped>
@@ -702,20 +648,26 @@ const changeWatchlistVisibilityOnMainPage = (value) => {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04) !important;
 }
 
+.stat-highlight {
+  border-color: rgba(140, 82, 255, 0.35);
+  background: linear-gradient(135deg, rgba(140, 82, 255, 0.12) 0%, var(--app-surface) 70%);
+}
+
 .stat-num {
-  font-size: 1.65rem;
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.stat-num-sm {
+  font-size: 1.45rem;
   font-weight: 800;
   line-height: 1.15;
 }
 
 .stat-lbl {
-  font-size: 0.78rem;
-  opacity: 0.65;
-  margin-top: 2px;
-}
-
-.danger-card {
-  border-color: rgba(239, 68, 68, 0.25);
+  font-size: 0.8rem;
+  opacity: 0.68;
 }
 
 .section-icon {
@@ -760,44 +712,5 @@ const changeWatchlistVisibilityOnMainPage = (value) => {
 .row-value {
   font-size: 0.95rem;
   font-weight: 600;
-}
-
-.theme-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-
-.theme-option {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 8px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: inherit;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-:root[data-theme='light'] .theme-option {
-  background: rgba(0, 0, 0, 0.03);
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.theme-option:hover {
-  border-color: rgba(140, 82, 255, 0.5);
-}
-
-.theme-option-active {
-  background: rgba(140, 82, 255, 0.15) !important;
-  border-color: #8C52FF !important;
-  color: #b794ff;
-}
-
-:root[data-theme='light'] .theme-option-active {
-  color: #6b21a8;
 }
 </style>

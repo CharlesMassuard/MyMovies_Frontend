@@ -180,6 +180,7 @@ export function useMediaDetails(mediaType, mediaId) {
     WATCHED: { text: textWatchedWithDate.value || t('common.watched'), icon: 'mdi-check-all' },
     WATCHING: { text: t('common.watching'), icon: 'mdi-play-circle-outline' },
     TO_WATCH: { text: t('common.watch'), icon: 'mdi-clock-outline' },
+    DROPPED: { text: t('common.dropped'), icon: 'mdi-thumb-down-outline' },
     UNDEFINED: { text: t('media.add'), icon: 'mdi-plus' }
   }));
 
@@ -187,6 +188,7 @@ export function useMediaDetails(mediaType, mediaId) {
     { id: 'TO_WATCH', text: t('common.watch'), icon: 'mdi-clock-outline' },
     { id: 'WATCHING', text: t('common.watching'), icon: 'mdi-play-circle-outline' },
     { id: 'WATCHED', text: t('common.watched'), icon: 'mdi-check-all' },
+    { id: 'DROPPED', text: t('common.dropped'), icon: 'mdi-thumb-down-outline', color: 'warning' },
     { id: 'HISTORY', text: t('common.history'), icon: 'mdi-history' },
     { id: 'ADD_HISTORY', text: t('common.addHistory'), icon: 'mdi-plus-box-multiple' },
     { id: 'DATE', text: t('media.changeDate'), icon: 'mdi-calendar' },
@@ -199,13 +201,15 @@ export function useMediaDetails(mediaType, mediaId) {
     }
     switch (statusUserMedia.value) {
       case 'TO_WATCH':
-        return allActions.value.filter(i => ['WATCHING', 'WATCHED', 'DELETE'].includes(i.id));
+        return allActions.value.filter(i => ['WATCHING', 'WATCHED', 'DROPPED', 'DELETE'].includes(i.id));
       case 'WATCHING':
-        return allActions.value.filter(i => ['TO_WATCH', 'WATCHED', 'DELETE'].includes(i.id));
+        return allActions.value.filter(i => ['TO_WATCH', 'WATCHED', 'DROPPED', 'DELETE'].includes(i.id));
       case 'WATCHED':
         return allActions.value.filter(i =>
-          ['HISTORY', 'ADD_HISTORY', 'TO_WATCH', 'WATCHING', 'DATE', 'DELETE'].includes(i.id)
+          ['HISTORY', 'ADD_HISTORY', 'TO_WATCH', 'WATCHING', 'DROPPED', 'DATE', 'DELETE'].includes(i.id)
         );
+      case 'DROPPED':
+        return allActions.value.filter(i => ['TO_WATCH', 'WATCHING', 'WATCHED', 'DELETE'].includes(i.id));
       default:
         return [];
     }

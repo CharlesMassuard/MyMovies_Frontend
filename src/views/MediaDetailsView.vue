@@ -420,7 +420,7 @@ onUnmounted(() => {
 
 .tabs-bar-wrapper {
   position: sticky;
-  top: 68px;
+  top: var(--header-total-height, 68px);
   z-index: 900;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(15, 16, 21, 0.84);

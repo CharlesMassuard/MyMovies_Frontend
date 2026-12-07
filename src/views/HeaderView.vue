@@ -3,14 +3,18 @@ import { useAuthStore } from '../stores/auth';
 import { ref, watch, computed, onMounted, onUnmounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter, useRoute } from 'vue-router';
+import { useTheme } from 'vuetify';
 import apiClient from '../api/client';
 import noPoster from '../assets/noPosterAvailable.webp';
+import logoDark from '../assets/logoMyMoviesTxt.webp';
+import logoWhite from '../assets/logoMyMoviesTxtWhite.webp';
 import ConfirmationDialog from '../components/ConfirmationDialog.vue';
 import NotificationBell from '../components/NotificationBell.vue';
 
 const router = useRouter();
 const route = useRoute();
 const authStore = useAuthStore();
+const theme = useTheme();
 const { t } = useI18n();
 
 const searchQuery = ref('');
@@ -74,9 +78,14 @@ const isTransparentMode = computed(() => {
   return Boolean(route.meta.transparentHeader) && scrollY.value < 40;
 });
 
+const activeLogo = computed(() => {
+  return theme.global.current.value.dark || isTransparentMode.value ? logoWhite : logoDark;
+});
+
 const profilItems = computed(() => [
   { key: 'profile', title: t('header.profile'), icon: 'mdi-account-outline' },
   { key: 'library', title: t('header.library'), icon: 'mdi-bookmark-multiple-outline' },
+  { key: 'settings', title: t('profile.settings'), icon: 'mdi-cog-outline' },
   { key: 'logout', title: t('header.logout'), icon: 'mdi-logout' }
 ]);
 
@@ -87,6 +96,8 @@ const handleProfilClick = (item) => {
     router.push('/profil');
   } else if (item.key === 'library') {
     router.push('/library');
+  } else if (item.key === 'settings') {
+    router.push('/settings');
   }
 };
 
@@ -306,7 +317,7 @@ const returnMain = () => {
         </v-menu>
 
         <img
-          src="../assets/logoMyMoviesTxt.webp"
+          :src="activeLogo"
           alt="MyMovies"
           class="logo"
           @click="returnMain"
@@ -505,8 +516,8 @@ const returnMain = () => {
   top: 0;
   left: 0;
   right: 0;
-  height: calc(68px + env(safe-area-inset-top, 0px));
-  padding-top: env(safe-area-inset-top, 0px);
+  height: var(--header-total-height, 68px);
+  padding-top: var(--safe-top, 0px);
   z-index: 1005;
   transition: background 0.3s ease, backdrop-filter 0.3s ease, box-shadow 0.3s ease;
 }
@@ -533,7 +544,7 @@ const returnMain = () => {
 .header-inner {
   max-width: 1440px;
   margin: 0 auto;
-  height: 100%;
+  height: var(--header-height, 68px);
   padding: 0 24px;
   display: flex;
   align-items: center;
@@ -920,7 +931,7 @@ const returnMain = () => {
   }
   .search-dropdown {
     position: fixed;
-    top: 66px;
+    top: calc(var(--header-total-height, 68px) + 4px);
     left: 10px;
     right: 10px;
   }
