@@ -90,7 +90,12 @@
                 <div class="text-caption font-weight-bold text-uppercase opacity-60 mb-2">
                   {{ $t('legal.backendHosting') }}
                 </div>
-                <p class="text-body-2 opacity-85 mb-0">{{ $t('legal.backendText') }}</p>
+                <div class="font-weight-bold mb-1">Oracle Cloud Infrastructure (Oracle Corporation)</div>
+                <div class="text-body-2 opacity-75 mb-2">2300 Oracle Way, Austin, TX 78741, USA</div>
+                <p class="text-body-2 opacity-80 mb-2">{{ $t('legal.backendText') }}</p>
+                <a href="https://www.oracle.com/cloud/" target="_blank" class="info-link text-body-2 d-inline-block">
+                  www.oracle.com/cloud
+                </a>
               </div>
             </v-col>
           </v-row>

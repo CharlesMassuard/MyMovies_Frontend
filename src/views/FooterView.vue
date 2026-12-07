@@ -1,58 +1,163 @@
+<script setup>
+import { computed } from 'vue';
+import { useTheme } from 'vuetify';
+import { useAuthStore } from '../stores/auth';
+import logoDark from '../assets/logoMyMoviesTxt.webp';
+import logoWhite from '../assets/logoMyMoviesTxtWhite.webp';
+
+const theme = useTheme();
+const authStore = useAuthStore();
+
+const activeLogo = computed(() =>
+  theme.global.current.value.dark ? logoWhite : logoDark
+);
+</script>
+
 <template>
-  <v-footer v-if="$route.path !== '/login' && $route.path !== '/register' && !$route.meta.hideFooter" class="mt-10 border-t">
-    <v-container>
-      <v-row align="center" justify="space-between" class="py-8">
-        <v-col cols="12" md="3" class="text-center text-md-left mb-6 mb-md-0">
-          <img 
-            src="../assets/logoMyMoviesTxt.webp" 
-            :alt="$t('footer.home')"
-            style="max-width: 180px;"
-          />
-          <p class="text-caption text-grey-darken-1 mt-2">
+  <footer
+    v-if="$route.path !== '/login' && $route.path !== '/register' && !$route.meta.hideFooter"
+    class="modern-footer mt-12"
+  >
+    <v-container class="footer-container py-10">
+      <v-row class="ga-y-8" align="start">
+        <!-- Brand & Tagline -->
+        <v-col cols="12" md="5">
+          <router-link to="/" class="d-inline-block mb-3">
+            <img
+              :src="activeLogo"
+              alt="MyMovies"
+              class="footer-logo"
+            />
+          </router-link>
+          <p class="footer-tagline mb-0">
             {{ $t('footer.tagline') }}
           </p>
         </v-col>
 
-        <v-col cols="12" md="6" class="text-center mb-6 mb-md-0">
-          <div class="d-flex flex-wrap justify-center ga-6 mb-4">
-            <v-btn variant="text" size="small" to="/" class="text-none">{{ $t('footer.home') }}</v-btn>
-            <v-btn variant="text" size="small" to="/library" class="text-none">{{ $t('footer.library') }}</v-btn>
-            <v-btn variant="text" size="small" to="/profil" class="text-none">{{ $t('footer.profile') }}</v-btn>
-          </div>
-          <div class="d-flex flex-wrap justify-center ga-4">
-            <v-btn variant="plain" size="x-small" to="/legal-notice" class="text-none text-grey">{{ $t('footer.legal') }}</v-btn>
-            <v-btn variant="plain" size="x-small" to="/privacy-policy" class="text-none text-grey">{{ $t('footer.privacy') }}</v-btn>
-          </div>
+        <!-- Navigation Column -->
+        <v-col cols="6" sm="4" md="3">
+          <div class="footer-heading mb-3">{{ $t('footer.navigation') }}</div>
+          <nav class="footer-nav">
+            <router-link to="/" class="footer-link">{{ $t('footer.home') }}</router-link>
+            <router-link to="/explore" class="footer-link">{{ $t('header.explore') }}</router-link>
+            <router-link v-if="authStore.isAuthenticated" to="/library" class="footer-link">{{ $t('footer.library') }}</router-link>
+            <router-link v-if="authStore.isAuthenticated" to="/profil" class="footer-link">{{ $t('footer.profile') }}</router-link>
+            <router-link v-if="authStore.isAuthenticated" to="/settings" class="footer-link">{{ $t('profile.settings') }}</router-link>
+          </nav>
         </v-col>
 
-        <v-col cols="12" md="3" class="text-center text-md-right">
-          <img 
-            src="../assets/tmdbLogo.svg" 
-            alt="TMDB"
-            style="max-width: 180px;"
-          />
-          <p class="text-caption text-grey-darken-1 mt-1" style="font-size: 0.7rem !important; line-height: 1.2;">
-            {{ $t('footer.tmdbNotice') }}
-          </p>
+        <!-- Legal & TMDB Attribution -->
+        <v-col cols="6" sm="8" md="4">
+          <div class="footer-heading mb-3">{{ $t('footer.info') }}</div>
+          <nav class="footer-nav mb-5">
+            <router-link to="/legal-notice" class="footer-link">{{ $t('footer.legal') }}</router-link>
+            <router-link to="/privacy-policy" class="footer-link">{{ $t('footer.privacy') }}</router-link>
+          </nav>
+
+          <div class="tmdb-box">
+            <img
+              src="../assets/tmdbLogo.svg"
+              alt="TMDB"
+              class="tmdb-logo mb-2"
+            />
+            <p class="tmdb-notice mb-0">
+              {{ $t('footer.tmdbNotice') }}
+            </p>
+          </div>
         </v-col>
       </v-row>
 
-      <v-divider></v-divider>
+      <v-divider class="my-7 opacity-10" />
 
-      <v-row no-gutters class="py-4">
-        <v-col cols="12" class="text-center text-caption text-grey-darken-1">
-          &copy; {{ new Date().getFullYear() }} — <strong>MyMovies</strong> — {{ $t('footer.rights') }}
-        </v-col>
-      </v-row>
+      <div class="footer-bottom d-flex flex-column flex-sm-row align-center justify-space-between ga-2 text-caption opacity-60">
+        <span>&copy; {{ new Date().getFullYear() }} <strong>MyMovies</strong> — {{ $t('footer.rights') }}</span>
+        <span>mymovies.charlesmassuard.com</span>
+      </div>
     </v-container>
-  </v-footer>
+  </footer>
 </template>
 
-<script setup>
-</script>
-
 <style scoped>
-.v-footer {
+.modern-footer {
   width: 100%;
+  background: var(--app-surface);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:root[data-theme='light'] .modern-footer {
+  border-top-color: rgba(0, 0, 0, 0.07);
+}
+
+.footer-container {
+  max-width: 1360px;
+}
+
+.footer-logo {
+  max-width: 155px;
+  height: auto;
+  display: block;
+}
+
+.footer-tagline {
+  font-size: 0.86rem;
+  line-height: 1.65;
+  opacity: 0.68;
+  max-width: 360px;
+}
+
+.footer-heading {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.5;
+}
+
+.footer-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.footer-link {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: inherit;
+  opacity: 0.78;
+  text-decoration: none;
+  width: fit-content;
+  transition: opacity 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.footer-link:hover {
+  opacity: 1;
+  color: #8C52FF;
+  transform: translateX(2px);
+}
+
+.tmdb-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  max-width: 320px;
+}
+
+:root[data-theme='light'] .tmdb-box {
+  background: rgba(0, 0, 0, 0.025);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
+.tmdb-logo {
+  max-width: 115px;
+  height: auto;
+  display: block;
+}
+
+.tmdb-notice {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  opacity: 0.65;
 }
 </style>

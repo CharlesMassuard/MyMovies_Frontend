@@ -14,6 +14,7 @@ const getStatusBadge = (id) => {
   if (s === 'WATCHED') return { label: 'common.watched', color: '#22c55e', icon: 'mdi-check' };
   if (s === 'WATCHING') return { label: 'common.watching', color: '#3b82f6', icon: 'mdi-play' };
   if (s === 'TO_WATCH') return { label: 'common.watch', color: '#8C52FF', icon: 'mdi-clock-outline' };
+  if (s === 'DROPPED') return { label: 'common.dropped', color: '#ef4444', icon: 'mdi-thumb-down-outline' };
   return null;
 };
 

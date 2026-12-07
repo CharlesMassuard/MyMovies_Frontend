@@ -242,6 +242,9 @@
         <v-chip value="WATCHED" variant="outlined" class="font-weight-bold px-4">
           <v-icon start icon="mdi-check-all" size="small"></v-icon>{{ $t('common.watched') }}
         </v-chip>
+        <v-chip value="DROPPED" variant="outlined" class="font-weight-bold px-4">
+          <v-icon start icon="mdi-thumb-down-outline" size="small"></v-icon>{{ $t('common.dropped') }}
+        </v-chip>
       </v-chip-group>
 
       <v-select
@@ -315,6 +318,10 @@
                     </v-chip>
                     <v-chip v-else-if="item.status === 'TO_WATCH'" size="x-small" color="grey-darken-3" variant="flat" class="text-white font-weight-bold shadow-badge">
                       {{ $t('common.watch') }}
+                    </v-chip>
+                    <v-chip v-else-if="item.status === 'DROPPED'" size="x-small" color="error" variant="flat" class="text-white font-weight-bold shadow-badge">
+                      <v-icon start icon="mdi-thumb-down-outline" size="11"></v-icon>
+                      {{ $t('common.dropped') }}
                     </v-chip>
                   </div>
 
