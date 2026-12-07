@@ -265,7 +265,8 @@ onMounted(async () => {
             variant="tonal"
             size="small"
             color="#8C52FF"
-            v-tooltip="$t('explore.reset')"
+            :title="$t('explore.reset')"
+            :aria-label="$t('explore.reset')"
             @click="resetFilters"
           />
         </v-col>

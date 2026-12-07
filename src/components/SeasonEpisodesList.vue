@@ -194,7 +194,8 @@ const translateEpisodeType = (type) => {
                       variant="text"
                       density="compact"
                       :disabled="!isEpisodeReleased(episode)"
-                      v-tooltip="!isEpisodeReleased(episode) ? $t('episodes.notReleasedYet') : undefined"
+                      :title="!isEpisodeReleased(episode) ? $t('episodes.notReleasedYet') : episode.name"
+                      :aria-label="!isEpisodeReleased(episode) ? $t('episodes.notReleasedYet') : episode.name"
                       @click="toggleEpisode(episode)"
                     />
                     <h4 class="text-h6 font-weight-bold" style="line-height: 1.2;">

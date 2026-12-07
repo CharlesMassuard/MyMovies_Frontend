@@ -26,6 +26,8 @@ const activeLogo = computed(() =>
             <img
               :src="activeLogo"
               alt="MyMovies"
+              width="155"
+              height="54"
               class="footer-logo"
             />
           </router-link>
@@ -58,6 +60,8 @@ const activeLogo = computed(() =>
             <img
               src="../assets/tmdbLogo.svg"
               alt="TMDB"
+              width="115"
+              height="15"
               class="tmdb-logo mb-2"
             />
             <p class="tmdb-notice mb-0">

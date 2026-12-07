@@ -354,7 +354,8 @@ watch(
                   variant="tonal"
                   size="small"
                   color="#8C52FF"
-                  v-tooltip="'Instagram'"
+                  title="Instagram"
+                  aria-label="Instagram"
                 >
                   <v-icon>mdi-instagram</v-icon>
                 </v-btn>
@@ -366,7 +367,8 @@ watch(
                   variant="tonal"
                   size="small"
                   color="#8C52FF"
-                  v-tooltip="'Twitter'"
+                  title="Twitter"
+                  aria-label="Twitter"
                 >
                   <v-icon>mdi-twitter</v-icon>
                 </v-btn>
@@ -378,7 +380,8 @@ watch(
                   variant="tonal"
                   size="small"
                   color="#8C52FF"
-                  v-tooltip="'IMDb'"
+                  title="IMDb"
+                  aria-label="IMDb"
                 >
                   <v-icon>mdi-movie-roll</v-icon>
                 </v-btn>
@@ -488,8 +491,8 @@ watch(
                 {{ $t('media.knownFor') }}
               </h2>
               <div class="d-flex ga-2">
-                <v-btn icon="mdi-chevron-left" variant="tonal" size="small" rounded="circle" @click="scrollKnownFor('prev')" />
-                <v-btn icon="mdi-chevron-right" variant="tonal" size="small" rounded="circle" @click="scrollKnownFor('next')" />
+                <v-btn icon="mdi-chevron-left" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.previous')" @click="scrollKnownFor('prev')" />
+                <v-btn icon="mdi-chevron-right" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.next')" @click="scrollKnownFor('next')" />
               </div>
             </div>
 

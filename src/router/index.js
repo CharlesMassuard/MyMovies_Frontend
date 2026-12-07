@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { updatePageMeta } from '../utils/seo';
+import MainView from '../views/MainView.vue';
 
 const routes = [
   {
@@ -13,7 +14,7 @@ const routes = [
   {
     path: '/',
     name: 'main',
-    component: () => import('../views/MainView.vue'),
+    component: MainView,
     meta: { public: true, transparentHeader: true }
   },
   {

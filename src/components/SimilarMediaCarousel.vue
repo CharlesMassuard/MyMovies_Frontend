@@ -38,8 +38,8 @@ const scrollTrack = (dir) => {
         {{ $t('media.similar') }}
       </h2>
       <div class="d-flex ga-2">
-        <v-btn icon="mdi-chevron-left" variant="tonal" size="small" rounded="circle" @click="scrollTrack('prev')" />
-        <v-btn icon="mdi-chevron-right" variant="tonal" size="small" rounded="circle" @click="scrollTrack('next')" />
+        <v-btn icon="mdi-chevron-left" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.previous')" @click="scrollTrack('prev')" />
+        <v-btn icon="mdi-chevron-right" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.next')" @click="scrollTrack('next')" />
       </div>
     </div>
 
@@ -53,6 +53,7 @@ const scrollTrack = (dir) => {
         <div class="poster-wrap">
           <v-img
             :src="similar.poster_path ? `https://image.tmdb.org/t/p/w342${similar.poster_path}` : noPoster"
+            :alt="similar.title || similar.name"
             aspect-ratio="2/3"
             cover
             class="poster-img"
