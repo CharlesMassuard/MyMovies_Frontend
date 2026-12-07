@@ -50,6 +50,7 @@ function mdiOptimizePlugin() {
 
   return {
     name: 'mdi-optimize',
+    apply: 'build',
     enforce: 'pre',
     transform(code, id) {
       if (!id.includes('@mdi/font') || !id.endsWith('.css')) return null

@@ -48,3 +48,293 @@ body {
 #app {
   min-height: 100vh;
 }
+
+/* ==========================================================================
+   Festive Christmas / End-of-Year Theme (Auto: Dec 1 - Jan 10, zero JS cost)
+   ========================================================================== */
+:root[data-holiday='true'] {
+  --poster-border: #3a1822;
+  --holiday-red: #b91c1c;
+  --holiday-red-bright: #dc2626;
+  --holiday-gold: #f59e0b;
+  --holiday-pine: #15803d;
+}
+
+:root[data-theme='light'][data-holiday='true'] {
+  --poster-border: #fde8e8;
+}
+
+/* --- 1. Universal Purple -> Christmas Crimson / Gold Replacement --- */
+:root[data-holiday='true'] [style*="background-color: rgb(140, 82, 255)"],
+:root[data-holiday='true'] [style*="background-color: rgb(112, 48, 240)"],
+:root[data-holiday='true'] [style*="background-color: #8C52FF"],
+:root[data-holiday='true'] [style*="background-color: #8c52ff"],
+:root[data-holiday='true'] [style*="background-color: #7030F0"] {
+  background-color: #b91c1c !important;
+}
+
+:root[data-holiday='true'] [style*="border-color: rgb(140, 82, 255)"],
+:root[data-holiday='true'] [style*="border-color: rgb(112, 48, 240)"] {
+  border-color: #dc2626 !important;
+}
+
+:root[data-holiday='true'] [style*="color: rgb(140, 82, 255)"],
+:root[data-holiday='true'] [style*="color: rgb(112, 48, 240)"],
+:root[data-holiday='true'] [style*="color: #8C52FF"],
+:root[data-holiday='true'] [style*="color: #8c52ff"],
+:root[data-holiday='true'] [style*="caret-color: rgb(140, 82, 255)"] {
+  color: #ef4444 !important;
+  caret-color: #ef4444 !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] [style*="color: rgb(140, 82, 255)"],
+:root[data-theme='light'][data-holiday='true'] [style*="color: rgb(112, 48, 240)"],
+:root[data-theme='light'][data-holiday='true'] [style*="color: #8C52FF"] {
+  color: #b91c1c !important;
+  caret-color: #b91c1c !important;
+}
+
+/* Keep button/chip text readable white when background is solid crimson */
+:root[data-holiday='true'] .v-btn[style*="background-color: rgb(140, 82, 255)"],
+:root[data-holiday='true'] .v-btn[style*="background-color: rgb(112, 48, 240)"],
+:root[data-holiday='true'] .v-chip[style*="background-color: rgb(140, 82, 255)"],
+:root[data-holiday='true'] .v-chip[style*="background-color: rgb(112, 48, 240)"] {
+  color: #ffffff !important;
+}
+
+:root[data-holiday='true'] .v-btn.v-btn--variant-tonal[style*="color: rgb(140, 82, 255)"] {
+  color: #fca5a5 !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .v-btn.v-btn--variant-tonal[style*="color: rgb(140, 82, 255)"] {
+  color: #b91c1c !important;
+}
+
+:root[data-holiday='true'] .v-btn.v-btn--variant-tonal[style*="color: rgb(140, 82, 255)"] .v-btn__underlay,
+:root[data-holiday='true'] .v-btn-toggle .v-btn--active .v-btn__overlay {
+  background-color: #dc2626 !important;
+}
+
+/* Vuetify switches, progress bars, toggles & timelines */
+:root[data-holiday='true'] .v-switch .v-selection-control--dirty .v-switch__track,
+:root[data-holiday='true'] .v-progress-linear__determinate[style*="rgb(140, 82, 255)"],
+:root[data-holiday='true'] .v-progress-linear__background[style*="rgb(140, 82, 255)"] {
+  background-color: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .v-btn-toggle .v-btn--active[style*="rgb(140, 82, 255)"] {
+  color: #fca5a5 !important;
+  border-color: #dc2626 !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .v-btn-toggle .v-btn--active[style*="rgb(140, 82, 255)"] {
+  color: #b91c1c !important;
+}
+
+/* Hero Skeletons (MainView & MediaSkeletonLoader) */
+:root[data-holiday='true'] .hero-skeleton {
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.18) 0%, rgba(23, 25, 34, 0.92) 60%, var(--app-background) 100%) !important;
+}
+
+/* Header & Navigation */
+:root[data-holiday='true'] .header-scrolled {
+  border-bottom: 1px solid rgba(245, 158, 11, 0.32);
+}
+
+:root[data-holiday='true'] .nav-link-active {
+  background: rgba(220, 38, 38, 0.24) !important;
+  color: #fde68a !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .header-scrolled .nav-link-active {
+  background: rgba(185, 28, 28, 0.14) !important;
+  color: #991b1b !important;
+}
+
+:root[data-holiday='true'] .search-pill:focus-within,
+:root[data-holiday='true'] .search-pill-active {
+  border-color: rgba(245, 158, 11, 0.85) !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.28) !important;
+}
+
+:root[data-holiday='true'] .suggestion-row:hover,
+:root[data-holiday='true'] .suggestion-row-active {
+  background: rgba(220, 38, 38, 0.18) !important;
+}
+
+/* Icons, Badges, Avatars, Glows */
+:root[data-holiday='true'] .user-avatar,
+:root[data-holiday='true'] .avatar-circle {
+  background: linear-gradient(135deg, #dc2626, #b45309) !important;
+  box-shadow: 0 10px 28px rgba(220, 38, 38, 0.35) !important;
+}
+
+:root[data-holiday='true'] .header-icon,
+:root[data-holiday='true'] .section-icon,
+:root[data-holiday='true'] .hero-icon-box,
+:root[data-holiday='true'] .section-badge {
+  background: rgba(220, 38, 38, 0.16) !important;
+  color: #fca5a5 !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .header-icon,
+:root[data-theme='light'][data-holiday='true'] .section-icon,
+:root[data-theme='light'][data-holiday='true'] .hero-icon-box,
+:root[data-theme='light'][data-holiday='true'] .section-badge {
+  color: #b91c1c !important;
+}
+
+:root[data-holiday='true'] .profile-hero-glow,
+:root[data-holiday='true'] .legal-hero-glow,
+:root[data-holiday='true'] .privacy-hero-glow {
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.28) 0%, rgba(245, 158, 11, 0.12) 45%, transparent 72%) !important;
+}
+
+/* Primary Buttons, Hero, Play Video, Active Tabs & Filters */
+:root[data-holiday='true'] .login-btn,
+:root[data-holiday='true'] .spotlight-primary-btn,
+:root[data-holiday='true'] .hero-primary-btn {
+  background: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%) !important;
+  box-shadow: 0 8px 24px rgba(185, 28, 28, 0.45) !important;
+}
+
+:root[data-holiday='true'] .play-circle {
+  background: rgba(185, 28, 28, 0.92) !important;
+}
+
+:root[data-holiday='true'] .featured-pill {
+  background: linear-gradient(135deg, #b91c1c 0%, #d97706 100%) !important;
+  box-shadow: 0 4px 16px rgba(185, 28, 28, 0.45) !important;
+}
+
+:root[data-holiday='true'] .hero-dot-active {
+  background: #f59e0b !important;
+}
+
+:root[data-holiday='true'] .hero-arrow:hover {
+  background: rgba(185, 28, 28, 0.85) !important;
+}
+
+:root[data-holiday='true'] .filter-toggle-active,
+:root[data-holiday='true'] .type-btn-active,
+:root[data-holiday='true'] .tab-pill-active,
+:root[data-holiday='true'] .mode-btn-active,
+:root[data-holiday='true'] .role-filter-active,
+:root[data-holiday='true'] .selected-chip,
+:root[data-holiday='true'] .selected-rating,
+:root[data-holiday='true'] .current-badge,
+:root[data-holiday='true'] .qa-btn-purple {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+  color: #ffffff !important;
+}
+
+:root[data-holiday='true'] .tab-btn-active {
+  color: #fca5a5 !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .tab-btn-active {
+  color: #b91c1c !important;
+}
+
+:root[data-holiday='true'] .tab-btn-active::after {
+  background: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .user-review-card {
+  background: rgba(220, 38, 38, 0.08) !important;
+  border-color: rgba(220, 38, 38, 0.28) !important;
+}
+
+:root[data-holiday='true'] .active-season {
+  border-color: #dc2626 !important;
+  background-color: rgba(220, 38, 38, 0.14) !important;
+}
+
+:root[data-holiday='true'] .badge-purple,
+:root[data-holiday='true'] .type-serie,
+:root[data-holiday='true'] .b-serie {
+  background: #15803d !important;
+}
+
+:root[data-holiday='true'] .year-pill,
+:root[data-holiday='true'] .dept-pill,
+:root[data-holiday='true'] .count-pill {
+  background: rgba(220, 38, 38, 0.2) !important;
+  border-color: rgba(245, 158, 11, 0.4) !important;
+  color: #fde68a !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .year-pill,
+:root[data-theme='light'][data-holiday='true'] .dept-pill,
+:root[data-theme='light'][data-holiday='true'] .count-pill {
+  color: #991b1b !important;
+}
+
+:root[data-holiday='true'] .unread-badge,
+:root[data-holiday='true'] .unread-dot {
+  background: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .stat-highlight {
+  border-color: rgba(220, 38, 38, 0.45) !important;
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.14), rgba(245, 158, 11, 0.08)) !important;
+}
+
+:root[data-holiday='true'] .section-header {
+  border-bottom-color: rgba(245, 158, 11, 0.3) !important;
+}
+
+:root[data-holiday='true'] .theme-option-active {
+  border-color: #dc2626 !important;
+  background: rgba(220, 38, 38, 0.16) !important;
+  color: #fde68a !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .theme-option-active {
+  color: #991b1b !important;
+}
+
+:root[data-holiday='true'] .saga-movie-card.is-current,
+:root[data-holiday='true'] .person-card:hover,
+:root[data-holiday='true'] .similar-card:hover,
+:root[data-holiday='true'] .explore-card:hover,
+:root[data-holiday='true'] .result-card:hover {
+  border-color: rgba(220, 38, 38, 0.65) !important;
+}
+
+:root[data-holiday='true'] .footer-link:hover,
+:root[data-holiday='true'] .info-link,
+:root[data-holiday='true'] .person-meta-link:hover,
+:root[data-holiday='true'] .creator-link:hover {
+  color: #fca5a5 !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .footer-link:hover,
+:root[data-theme='light'][data-holiday='true'] .info-link,
+:root[data-theme='light'][data-holiday='true'] .person-meta-link:hover {
+  color: #b91c1c !important;
+}
+
+:root[data-holiday='true'] .person-meta-link {
+  border-bottom-color: rgba(220, 38, 38, 0.55) !important;
+}
+
+:root[data-holiday='true'] .back-to-top-btn:hover {
+  background: #b91c1c !important;
+  border-color: #7dd3fc !important;
+  color: #ffffff !important;
+  box-shadow: 0 10px 24px rgba(185, 28, 28, 0.38), 0 0 14px rgba(125, 211, 252, 0.28) !important;
+}
+
+:root[data-holiday='true'] .modern-footer {
+  position: relative;
+  border-top-color: rgba(245, 158, 11, 0.3);
+}
+
+:root[data-holiday='true'] .settings-card,
+:root[data-holiday='true'] .bento-card,
+:root[data-holiday='true'] .legal-card,
+:root[data-holiday='true'] .privacy-card {
+  border-color: rgba(245, 158, 11, 0.18) !important;
+}

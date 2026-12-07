@@ -7,6 +7,7 @@ import { useNotificationStore } from '../stores/notifications';
 import apiClient from '../api/client';
 import noPoster from '../assets/noPosterAvailable.webp';
 import AuthDialog from '../components/AuthDialog.vue';
+import { isHolidayActive } from '../utils/holidayTheme';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -71,6 +72,8 @@ const upcomingMovies = ref([]);
 const dayTrendingSeries = ref([]);
 const popularSeries = ref([]);
 const upcomingSeries = ref([]);
+const christmasMovies = ref([]);
+const christmasSeries = ref([]);
 const generalRecommendations = ref([]);
 const loadingRecs = ref(false);
 
@@ -82,6 +85,7 @@ const dialogAuth = ref(false);
 const authMessage = ref('');
 
 const sliderActions = ref(null);
+const sliderChristmas = ref(null);
 const sliderTrending = ref(null);
 const sliderPopular = ref(null);
 const sliderInTheater = ref(null);
@@ -173,6 +177,14 @@ const currentUpcoming = computed(() => {
 const filteredRecommendations = computed(() => {
   if (mediaType.value === 'all') return generalRecommendations.value;
   return generalRecommendations.value.filter(item => item.type === mediaType.value);
+});
+
+const currentChristmas = computed(() => {
+  if (mediaType.value === 'movie') return christmasMovies.value;
+  if (mediaType.value === 'serie') return christmasSeries.value;
+  return [...christmasMovies.value, ...christmasSeries.value]
+    .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+    .slice(0, 24);
 });
 
 const actionItems = computed(() => {
@@ -311,6 +323,21 @@ const fetchSeries = async () => {
   upcomingSeries.value = (upcomingRes.data.results || []).map(s => ({ ...s, media_type: 'serie' }));
 };
 
+const fetchChristmas = async () => {
+  if (!isHolidayActive.value) return;
+  if (christmasMovies.value.length > 0 || christmasSeries.value.length > 0) return;
+  try {
+    const [mRes, sRes] = await Promise.all([
+      apiClient.get('/movies/christmas'),
+      apiClient.get('/series/christmas')
+    ]);
+    christmasMovies.value = (mRes.data.results || []).map(m => ({ ...m, media_type: 'movie' }));
+    christmasSeries.value = (sRes.data.results || []).map(s => ({ ...s, media_type: 'serie' }));
+  } catch (e) {
+    console.error('Error fetching Christmas selection:', e);
+  }
+};
+
 const fetchGeneralRecommendations = async (forceRefresh = false) => {
   const token = localStorage.getItem('user_token');
   if (!token) return;
@@ -383,6 +410,10 @@ const loadAllData = () => {
     fetchUserLibrary();
     notifStore.fetchNotifications();
   }
+
+  if (isHolidayActive.value) {
+    fetchChristmas();
+  }
 };
 
 const refreshRecommendations = () => fetchGeneralRecommendations(true);
@@ -433,10 +464,15 @@ const addToWatchlist = async (item, event) => {
   }
 };
 
+watch(isHolidayActive, (active) => {
+  if (active) fetchChristmas();
+});
+
 watch(mediaType, async () => {
   await nextTick();
   [
     sliderActions.value,
+    sliderChristmas.value,
     sliderTrending.value,
     sliderPopular.value,
     sliderInTheater.value,
@@ -782,6 +818,72 @@ onUnmounted(() => clearInterval(spotlightTimer));
 
                 <div class="quick-actions-overlay">
                   <button type="button" class="qa-btn qa-btn-white hover-scale" :data-tooltip="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.type}/${item.id}`)">
+                    <i class="mdi mdi-play" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="qa-btn"
+                    :class="[getStatusInfo(item).btnClass, { 'hover-scale': !getStatusInfo(item).hasStatus }]"
+                    :data-tooltip="getStatusInfo(item).text"
+                    :aria-label="`${getStatusInfo(item).text} — ${item.title || item.name}`"
+                    :style="{ cursor: getStatusInfo(item).hasStatus ? 'default' : 'pointer' }"
+                    @click.stop="addToWatchlist(item, $event)"
+                  >
+                    <i class="mdi" :class="getStatusInfo(item).icon" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section Spécial Noël (visible uniquement quand le thème Noël est actif) -->
+      <section v-if="isHolidayActive && currentChristmas.length > 0" class="carousel-section pb-8">
+        <div class="d-flex align-center justify-space-between section-header">
+          <h2 class="text-h5 font-weight-bold mb-2 section-title d-flex align-center">
+            <i class="mdi mdi-snowflake mr-2 holiday-snowflake-title-icon" aria-hidden="true"></i>
+            {{ $t('home.christmasSpecial') }}
+          </h2>
+          <div class="navigation-arrows">
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.previous')" @click="scroll(sliderChristmas, 'prev')">
+              <i class="mdi mdi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="nav-arrow-btn" :aria-label="$t('common.next')" @click="scroll(sliderChristmas, 'next')">
+              <i class="mdi mdi-chevron-right" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <div ref="sliderChristmas" class="poster-track">
+          <div v-for="item in currentChristmas" :key="`xmas-${item.media_type}-${item.id}`" class="card-container card-tooltip" :data-tooltip="item.title || item.name">
+            <div class="border-wrapper">
+              <div class="movie-card" @click="$router.push(`/${item.media_type}/${item.id}`)">
+                <img
+                  :src="posterSrc(item.poster_path)"
+                  :alt="item.title || item.name"
+                  width="150"
+                  height="225"
+                  loading="lazy"
+                  decoding="async"
+                  class="movie-img"
+                />
+
+                <div v-if="mediaType === 'all'" class="badge-container">
+                  <span class="poster-badge" :class="item.media_type === 'serie' ? 'badge-purple' : 'badge-dark'">
+                    {{ item.media_type === 'serie' ? $t('common.series') : $t('common.movie') }}
+                  </span>
+                </div>
+
+                <div v-if="item.vote_average > 0" class="badge-container-bottom">
+                  <span class="poster-badge badge-black">
+                    <i class="mdi mdi-star" style="color: #fbbf24;" aria-hidden="true"></i>
+                    {{ (Math.round(item.vote_average * 10) / 10).toFixed(1) }}
+                  </span>
+                </div>
+
+                <div class="quick-actions-overlay">
+                  <button type="button" class="qa-btn qa-btn-white hover-scale" :data-tooltip="$t('common.details')" :aria-label="`${$t('common.details')} — ${item.title || item.name}`" @click.stop="$router.push(`/${item.media_type}/${item.id}`)">
                     <i class="mdi mdi-play" aria-hidden="true"></i>
                   </button>
                   <button
@@ -1479,6 +1581,15 @@ onUnmounted(() => clearInterval(spotlightTimer));
 .section-title {
   margin-left: 0 !important;
   margin-bottom: 0 !important;
+}
+
+.holiday-snowflake-title-icon {
+  color: #7dd3fc;
+  font-size: 24px;
+}
+
+:root[data-theme='light'] .holiday-snowflake-title-icon {
+  color: #0284c7;
 }
 
 .poster-track {

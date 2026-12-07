@@ -93,6 +93,14 @@ export function useMediaDetails(mediaType, mediaId) {
     return { width: 320, height: 96 };
   });
 
+  const isChristmasWork = computed(() => {
+    const kwList = details.value.keywords?.keywords || details.value.keywords?.results || [];
+    if (!Array.isArray(kwList)) return false;
+    return kwList.some(
+      (k) => k?.id === 207317 || /\b(christmas|santa claus|xmas)\b/i.test(k?.name || '')
+    );
+  });
+
   const certification = computed(() => {
     if (isMovie.value) {
       const results = details.value.release_dates?.results || [];
@@ -606,6 +614,7 @@ export function useMediaDetails(mediaType, mediaId) {
     statusBadge,
     logoPath,
     logoDimensions,
+    isChristmasWork,
     certification,
     directors,
     writers,

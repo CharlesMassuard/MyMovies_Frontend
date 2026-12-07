@@ -6,6 +6,8 @@ import apiClient from '../api/client';
 import { getApiErrorMessage } from '../utils/apiError';
 import router from '../router';
 import i18n from '../i18n';
+import SantaHat from '../components/SantaHat.vue';
+import { isHolidayActive } from '../utils/holidayTheme';
 
 const authStore = useAuthStore();
 const { t } = useI18n();
@@ -280,9 +282,16 @@ const closeDialogs = () => {
         <div class="d-flex align-center ga-5">
           <div class="avatar-circle">
             <span>{{ userInitials }}</span>
+            <SantaHat v-if="isHolidayActive" class="profile-holiday-hat" />
           </div>
           <div>
-            <h1 class="text-h4 font-weight-bold mb-1">{{ authStore.user?.pseudo }}</h1>
+            <div class="d-flex align-center flex-wrap ga-2 mb-1">
+              <h1 class="text-h4 font-weight-bold mb-0">{{ authStore.user?.pseudo }}</h1>
+              <span v-if="isHolidayActive" class="holiday-pseudo-badge">
+                <v-icon size="14" class="mr-1 holiday-snowflake-icon" aria-hidden="true">mdi-snowflake</v-icon>
+                {{ $t('profile.holidayBadge') }}
+              </span>
+            </div>
             <p class="text-body-2 opacity-75 mb-3">{{ authStore.user?.mail }}</p>
             <div class="d-flex flex-wrap ga-2">
               <span class="info-pill">
@@ -606,6 +615,7 @@ const closeDialogs = () => {
 }
 
 .avatar-circle {
+  position: relative;
   width: 76px;
   height: 76px;
   border-radius: 50%;
@@ -618,6 +628,43 @@ const closeDialogs = () => {
   color: #ffffff;
   flex-shrink: 0;
   box-shadow: 0 8px 24px rgba(140, 82, 255, 0.35);
+}
+
+.profile-holiday-hat {
+  position: absolute;
+  top: -27px;
+  left: -1px;
+  width: 76px;
+  height: 50px;
+  pointer-events: none;
+  transform: rotate(-10deg);
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.42));
+}
+
+.holiday-pseudo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(125, 211, 252, 0.36);
+  color: #e0f2fe;
+}
+
+.holiday-snowflake-icon {
+  color: #7dd3fc !important;
+}
+
+:root[data-theme='light'] .holiday-pseudo-badge {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.28);
+  color: #0369a1;
+}
+
+:root[data-theme='light'] .holiday-snowflake-icon {
+  color: #0284c7 !important;
 }
 
 .info-pill {
