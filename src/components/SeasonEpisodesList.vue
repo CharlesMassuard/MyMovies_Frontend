@@ -142,7 +142,7 @@ const translateEpisodeType = (type) => {
             <h3 class="text-h5 font-weight-bold">
               {{ seasonInfo.name }}
               <span class="text-body-1 text-medium-emphasis">
-                ({{ watchedEpisodes.length }}/{{ seasonInfo.episodes?.length || 0 }} {{ $t('media.episodes') }})
+                ({{ watchedEpisodes.length }}/{{ seasonInfo.episodes?.length || 0 }} {{ $t('media.episodes', seasonInfo.episodes?.length || 0) }})
               </span>
             </h3>
           </div>

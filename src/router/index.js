@@ -55,6 +55,12 @@ const routes = [
     meta: { public: false }
   },
   {
+    path: '/calendar',
+    name: 'calendar',
+    component: () => import('../views/CalendarView.vue'),
+    meta: { public: false }
+  },
+  {
     path: '/profil',
     name: 'profil',
     component: () => import('../views/ProfilView.vue'),

@@ -275,11 +275,7 @@ const formatSpotlightMeta = (item) => {
     const m = item.runtime % 60;
     parts.push(h > 0 ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`);
   } else if (item.media_type === 'serie' && item.number_of_seasons) {
-    parts.push(
-      `${item.number_of_seasons} ${
-        item.number_of_seasons > 1 ? t('media.seasonsPlural') : t('media.seasons')
-      }`
-    );
+    parts.push(`${item.number_of_seasons} ${t('media.seasons', item.number_of_seasons)}`);
   }
   if (Array.isArray(item.genres) && item.genres.length > 0) {
     parts.push(item.genres.slice(0, 3).map(g => g.name).join(', '));

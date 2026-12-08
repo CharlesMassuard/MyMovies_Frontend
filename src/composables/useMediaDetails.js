@@ -188,9 +188,9 @@ export function useMediaDetails(mediaType, mediaId) {
     const hours = Math.floor(rm / 60);
     const mins = rm % 60;
     if (hours > 0) {
-      return `${hours} h ${String(mins).padStart(2, '0')} (${rm} ${t('media.minutes')})`;
+      return `${hours} h ${String(mins).padStart(2, '0')} (${rm} ${t('media.minutes', rm)})`;
     }
-    return `${rm} ${t('media.minutes')}`;
+    return `${rm} ${t('media.minutes', rm)}`;
   });
 
   const allGenres = computed(() =>
@@ -367,7 +367,7 @@ export function useMediaDetails(mediaType, mediaId) {
           const historyResponse = await apiClient.get(`/${userApiSegment.value}/history/${mediaId.value}`);
           const count = historyResponse.data.length;
           if (count > 1) {
-            baseText += ` (${count} ${t('media.watchings')})`;
+            baseText += ` (${count} ${t('media.watchings', count)})`;
           }
         } catch (e) {
           console.error('Erreur récupération historique', e);

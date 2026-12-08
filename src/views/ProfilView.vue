@@ -10,22 +10,29 @@ import SantaHat from '../components/SantaHat.vue';
 import { isHolidayActive } from '../utils/holidayTheme';
 
 const authStore = useAuthStore();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 // Detailed User Stats
 const statsLoading = ref(true);
 const userMovies = ref([]);
 const userSeries = ref([]);
+const favoritePeople = ref([]);
 
 const fetchStats = async () => {
   statsLoading.value = true;
   try {
-    const [mRes, sRes] = await Promise.all([
+    const [mRes, sRes, pRes] = await Promise.all([
       apiClient.get('/user/movies'),
-      apiClient.get('/user/series')
+      apiClient.get('/user/series'),
+      apiClient.get('/user/favorite-people').catch(() => ({ data: [] }))
     ]);
     userMovies.value = mRes.data || [];
     userSeries.value = sRes.data || [];
+    favoritePeople.value = (pRes.data || []).sort((a, b) => {
+      const tA = a.dateAdded ? new Date(a.dateAdded).getTime() : 0;
+      const tB = b.dateAdded ? new Date(b.dateAdded).getTime() : 0;
+      return tB - tA;
+    });
   } catch (e) {
     console.error('Error loading stats:', e);
   } finally {
@@ -34,15 +41,16 @@ const fetchStats = async () => {
 };
 
 const formatDuration = (totalMinutes) => {
-  if (!totalMinutes || totalMinutes <= 0) return '0 h';
+  if (!totalMinutes || totalMinutes <= 0) return '0h';
   const hours = Math.floor(totalMinutes / 60);
   if (hours >= 48) {
     const days = Math.floor(hours / 24);
     const remHours = hours % 24;
-    return `${hours} h (${days} j ${remHours} h)`;
+    const dayUnit = locale.value === 'en' ? 'd' : 'j';
+    return `${hours}h (${days}${dayUnit}${remHours > 0 ? `${remHours}h` : ''})`;
   }
   const mins = totalMinutes % 60;
-  return hours > 0 ? `${hours} h ${String(mins).padStart(2, '0')}` : `${mins} min`;
+  return hours > 0 ? `${hours}h${String(mins).padStart(2, '0')}` : `${mins}min`;
 };
 
 const stats = computed(() => {
@@ -115,6 +123,117 @@ const stats = computed(() => {
     yearDuration: formatDuration(yearMinutes),
     avgRating,
     ratedCount: rated.length
+  };
+});
+
+const visualStats = computed(() => {
+  const now = new Date();
+  const months = [];
+  const monthIndexByKey = new Map();
+
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const shortRaw = d.toLocaleDateString(locale.value, { month: 'short' }).replace('.', '');
+    const fullRaw = d.toLocaleDateString(locale.value, { month: 'long', year: 'numeric' });
+    const entry = {
+      key,
+      shortLabel: shortRaw.charAt(0).toUpperCase() + shortRaw.slice(1, 3),
+      fullLabel: fullRaw.charAt(0).toUpperCase() + fullRaw.slice(1),
+      count: 0,
+      minutes: 0,
+      isCurrent: i === 0
+    };
+    monthIndexByKey.set(key, months.length);
+    months.push(entry);
+  }
+
+  const addDatedWatch = (dateStr, durMin) => {
+    if (!dateStr) return;
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime()) || d.getFullYear() <= 1970) return;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const idx = monthIndexByKey.get(key);
+    if (idx !== undefined) {
+      months[idx].count += 1;
+      months[idx].minutes += durMin || 0;
+    }
+  };
+
+  userMovies.value
+    .filter(i => i.status === 'WATCHED')
+    .forEach(item => {
+      const dur = item.movie?.duration || 0;
+      addDatedWatch(item.dateViewed, dur);
+      (item.watchHistories || []).forEach(h => addDatedWatch(h.dateViewed, dur));
+    });
+
+  userSeries.value
+    .filter(i => i.status === 'WATCHED')
+    .forEach(item => {
+      const dur = item.serie?.duration || 0;
+      addDatedWatch(item.dateViewed, dur);
+      (item.watchHistories || []).forEach(h => addDatedWatch(h.dateViewed, dur));
+    });
+
+  const maxMonthCount = Math.max(...months.map(m => m.count), 0);
+  const totalLast12Months = months.reduce((acc, m) => acc + m.count, 0);
+  const monthlyActivity = months.map(m => ({
+    ...m,
+    durationText: formatDuration(m.minutes),
+    heightPct: maxMonthCount > 0 ? Math.round((m.count / maxMonthCount) * 100) : 0,
+    isPeak: maxMonthCount > 0 && m.count === maxMonthCount
+  }));
+
+  // Rating distribution (1 to 10)
+  const allItems = [...userMovies.value, ...userSeries.value];
+  const ratingCounts = Array.from({ length: 10 }, (_, idx) => ({
+    score: idx + 1,
+    count: 0
+  }));
+  let totalRated = 0;
+  allItems.forEach(item => {
+    const r = Math.round(Number(item.rating));
+    if (r >= 1 && r <= 10) {
+      ratingCounts[r - 1].count += 1;
+      totalRated += 1;
+    }
+  });
+  const maxRatingCount = Math.max(...ratingCounts.map(r => r.count), 0);
+  const ratingDistribution = ratingCounts.map(r => ({
+    ...r,
+    pct: totalRated > 0 ? Math.round((r.count / totalRated) * 100) : 0,
+    heightPct: maxRatingCount > 0 ? Math.round((r.count / maxRatingCount) * 100) : 0,
+    isPeak: maxRatingCount > 0 && r.count === maxRatingCount
+  }));
+
+  // Library breakdown (movies vs series & statuses)
+  const moviesCount = userMovies.value.length;
+  const seriesCount = userSeries.value.length;
+  const totalItems = moviesCount + seriesCount;
+  const watchedTotal = allItems.filter(i => i.status === 'WATCHED').length;
+  const watchingTotal = allItems.filter(i => i.status === 'WATCHING').length;
+  const toWatchTotal = allItems.filter(i => i.status === 'TO_WATCH').length;
+  const droppedTotal = allItems.filter(i => i.status === 'DROPPED').length;
+
+  const pct = (n) => (totalItems > 0 ? Math.round((n / totalItems) * 100) : 0);
+
+  return {
+    monthlyActivity,
+    totalLast12Months,
+    ratingDistribution,
+    totalRated,
+    totalItems,
+    moviesCount,
+    seriesCount,
+    moviesPct: pct(moviesCount),
+    seriesPct: totalItems > 0 ? 100 - pct(moviesCount) : 0,
+    statuses: [
+      { key: 'WATCHED', label: t('common.watched'), count: watchedTotal, pct: pct(watchedTotal), color: '#22c55e' },
+      { key: 'WATCHING', label: t('common.watching'), count: watchingTotal, pct: pct(watchingTotal), color: '#3b82f6' },
+      { key: 'TO_WATCH', label: t('common.watch'), count: toWatchTotal, pct: pct(toWatchTotal), color: '#f59e0b' },
+      { key: 'DROPPED', label: t('common.dropped'), count: droppedTotal, pct: pct(droppedTotal), color: '#ef4444' }
+    ]
   };
 });
 
@@ -321,6 +440,16 @@ const closeDialogs = () => {
             color="#8C52FF"
             variant="tonal"
             rounded="pill"
+            prepend-icon="mdi-calendar-month-outline"
+            class="text-none font-weight-semibold px-5"
+            @click="router.push('/calendar')"
+          >
+            {{ $t('header.calendar') }}
+          </v-btn>
+          <v-btn
+            color="#8C52FF"
+            variant="tonal"
+            rounded="pill"
             prepend-icon="mdi-cog-outline"
             class="text-none font-weight-semibold px-5"
             @click="router.push('/settings')"
@@ -346,7 +475,7 @@ const closeDialogs = () => {
           </div>
           <div class="stat-num">{{ statsLoading ? '—' : stats.totalDuration }}</div>
           <div class="text-caption opacity-65 mt-1">
-            {{ statsLoading ? '' : `${stats.totalWatchings} ${$t('media.watchings')}` }}
+            {{ statsLoading ? '' : `${stats.totalWatchings} ${$t('media.watchings', stats.totalWatchings)}` }}
           </div>
         </div>
       </v-col>
@@ -359,7 +488,7 @@ const closeDialogs = () => {
           </div>
           <div class="stat-num">{{ statsLoading ? '—' : stats.monthDuration }}</div>
           <div class="text-caption opacity-65 mt-1">
-            {{ statsLoading ? '' : `${stats.monthWatchings} ${$t('media.watchings')}` }}
+            {{ statsLoading ? '' : `${stats.monthWatchings} ${$t('media.watchings', stats.monthWatchings)}` }}
           </div>
         </div>
       </v-col>
@@ -372,7 +501,7 @@ const closeDialogs = () => {
           </div>
           <div class="stat-num">{{ statsLoading ? '—' : stats.yearDuration }}</div>
           <div class="text-caption opacity-65 mt-1">
-            {{ statsLoading ? '' : `${stats.yearWatchings} ${$t('media.watchings')}` }}
+            {{ statsLoading ? '' : `${stats.yearWatchings} ${$t('media.watchings', stats.yearWatchings)}` }}
           </div>
         </div>
       </v-col>
@@ -383,14 +512,14 @@ const closeDialogs = () => {
         <div class="stat-tile rounded-xl pa-4">
           <v-icon color="#8C52FF" size="20" class="mb-2">mdi-movie-check-outline</v-icon>
           <div class="stat-num-sm">{{ statsLoading ? '—' : stats.moviesWatched }}</div>
-          <div class="stat-lbl">{{ $t('profile.statsMoviesWatched') }}</div>
+          <div class="stat-lbl">{{ $t('profile.statsMoviesWatched', stats.moviesWatched) }}</div>
         </div>
       </v-col>
       <v-col cols="6" sm="3">
         <div class="stat-tile rounded-xl pa-4">
           <v-icon color="#8C52FF" size="20" class="mb-2">mdi-television-classic</v-icon>
           <div class="stat-num-sm">{{ statsLoading ? '—' : stats.seriesWatched }}</div>
-          <div class="stat-lbl">{{ $t('profile.statsSeriesWatched') }}</div>
+          <div class="stat-lbl">{{ $t('profile.statsSeriesWatched', stats.seriesWatched) }}</div>
         </div>
       </v-col>
       <v-col cols="6" sm="3">
@@ -408,6 +537,226 @@ const closeDialogs = () => {
         </div>
       </v-col>
     </v-row>
+
+    <!-- Visual Statistics Charts -->
+    <template v-if="!statsLoading && visualStats.totalItems > 0">
+      <v-row class="mb-4" dense>
+        <!-- Monthly Watch Activity (Last 12 Months) -->
+        <v-col cols="12" md="7">
+          <v-card class="bento-card rounded-xl pa-5 h-100" elevation="0">
+            <div class="d-flex align-center justify-space-between ga-2 mb-5">
+              <div>
+                <h3 class="text-subtitle-1 font-weight-bold d-flex align-center ga-2 mb-0">
+                  <v-icon size="18" color="#8C52FF">mdi-chart-timeline-variant</v-icon>
+                  {{ $t('profile.chartMonthlyTitle') }}
+                </h3>
+                <span class="text-caption opacity-60">
+                  {{ visualStats.totalLast12Months }} {{ $t('media.watchings', visualStats.totalLast12Months) }}
+                </span>
+              </div>
+              <span class="chart-range-pill">{{ $t('profile.chartLast12Months') }}</span>
+            </div>
+
+            <div v-if="visualStats.totalLast12Months > 0" class="bar-chart">
+              <div
+                v-for="m in visualStats.monthlyActivity"
+                :key="m.key"
+                class="bar-col card-tooltip"
+                :data-tooltip="`${m.fullLabel} · ${m.count} ${$t('media.watchings', m.count)}${m.minutes > 0 ? ` (${m.durationText})` : ''}`"
+              >
+                <span class="bar-value" :class="{ 'bar-value-zero': m.count === 0 }">
+                  {{ m.count > 0 ? m.count : '' }}
+                </span>
+                <div class="bar-track">
+                  <div
+                    class="bar-fill bar-fill-activity"
+                    :class="{
+                      'bar-fill-peak': m.isPeak,
+                      'bar-fill-current': m.isCurrent && !m.isPeak,
+                      'bar-fill-empty': m.count === 0
+                    }"
+                    :style="{ height: m.count > 0 ? `${Math.max(10, m.heightPct)}%` : '4px' }"
+                  ></div>
+                </div>
+                <span class="bar-label" :class="{ 'bar-label-current': m.isCurrent }">
+                  {{ m.shortLabel }}
+                </span>
+              </div>
+            </div>
+            <p v-else class="text-body-2 opacity-60 text-center py-8 mb-0">
+              {{ $t('profile.chartNoMonthlyData') }}
+            </p>
+          </v-card>
+        </v-col>
+
+        <!-- Rating Distribution (1 - 10) -->
+        <v-col cols="12" md="5">
+          <v-card class="bento-card rounded-xl pa-5 h-100" elevation="0">
+            <div class="d-flex align-center justify-space-between ga-2 mb-5">
+              <div>
+                <h3 class="text-subtitle-1 font-weight-bold d-flex align-center ga-2 mb-0">
+                  <v-icon size="18" class="rating-chart-icon">mdi-star-half-full</v-icon>
+                  {{ $t('profile.chartRatingsTitle') }}
+                </h3>
+                <span class="text-caption opacity-60">
+                  {{ $t('profile.statsAvgRating') }} : {{ stats.avgRating }}/10
+                </span>
+              </div>
+              <span class="chart-range-pill">{{ visualStats.totalRated }}</span>
+            </div>
+
+            <div v-if="visualStats.totalRated > 0" class="bar-chart bar-chart-ratings">
+              <div
+                v-for="r in visualStats.ratingDistribution"
+                :key="r.score"
+                class="bar-col card-tooltip"
+                :data-tooltip="`${r.score}/10 · ${r.count} (${r.pct}%)`"
+              >
+                <span class="bar-value" :class="{ 'bar-value-zero': r.count === 0 }">
+                  {{ r.count > 0 ? r.count : '' }}
+                </span>
+                <div class="bar-track">
+                  <div
+                    class="bar-fill bar-fill-rating"
+                    :class="{ 'bar-fill-rating-peak': r.isPeak, 'bar-fill-empty': r.count === 0 }"
+                    :style="{ height: r.count > 0 ? `${Math.max(10, r.heightPct)}%` : '4px' }"
+                  ></div>
+                </div>
+                <span class="bar-label">{{ r.score }}</span>
+              </div>
+            </div>
+            <p v-else class="text-body-2 opacity-60 text-center py-8 mb-0">
+              {{ $t('profile.chartNoRatingsData') }}
+            </p>
+          </v-card>
+        </v-col>
+      </v-row>
+
+      <!-- Library Breakdown (Movies vs Series & Statuses) -->
+      <v-card class="bento-card rounded-xl pa-5 mb-8" elevation="0">
+        <v-row align="center" dense>
+          <v-col cols="12" md="5" class="pr-md-6 mb-4 mb-md-0">
+            <div class="d-flex align-center justify-space-between mb-2">
+              <span class="text-subtitle-2 font-weight-bold">{{ $t('profile.chartMediaSplit') }}</span>
+              <span class="text-caption opacity-65">{{ visualStats.totalItems }}</span>
+            </div>
+            <div class="segmented-bar mb-3">
+              <div
+                v-if="visualStats.moviesCount > 0"
+                class="seg-part seg-movies card-tooltip"
+                :style="{ width: `${visualStats.moviesPct}%` }"
+                :data-tooltip="`${$t('common.movies')} · ${visualStats.moviesCount} (${visualStats.moviesPct}%)`"
+              ></div>
+              <div
+                v-if="visualStats.seriesCount > 0"
+                class="seg-part seg-series card-tooltip"
+                :style="{ width: `${visualStats.seriesPct}%` }"
+                :data-tooltip="`${$t('common.seriesPlural')} · ${visualStats.seriesCount} (${visualStats.seriesPct}%)`"
+              ></div>
+            </div>
+            <div class="legend-row text-caption">
+              <span class="legend-item">
+                <span class="legend-dot seg-movies"></span>
+                {{ $t('common.movies') }} <strong>{{ visualStats.moviesCount }}</strong>
+                <span class="opacity-60">({{ visualStats.moviesPct }}%)</span>
+              </span>
+              <span class="legend-item">
+                <span class="legend-dot seg-series"></span>
+                {{ $t('common.seriesPlural') }} <strong>{{ visualStats.seriesCount }}</strong>
+                <span class="opacity-60">({{ visualStats.seriesPct }}%)</span>
+              </span>
+            </div>
+          </v-col>
+
+          <v-col cols="12" md="7" class="pl-md-6 breakdown-divider">
+            <div class="d-flex align-center justify-space-between mb-2">
+              <span class="text-subtitle-2 font-weight-bold">{{ $t('profile.chartStatusSplit') }}</span>
+            </div>
+            <div class="segmented-bar mb-3">
+              <div
+                v-for="st in visualStats.statuses"
+                :key="st.key"
+                v-show="st.count > 0"
+                class="seg-part card-tooltip"
+                :style="{ width: `${st.pct}%`, backgroundColor: st.color }"
+                :data-tooltip="`${st.label} · ${st.count} (${st.pct}%)`"
+              ></div>
+            </div>
+            <div class="legend-row text-caption">
+              <span v-for="st in visualStats.statuses" :key="`leg-${st.key}`" class="legend-item">
+                <span class="legend-dot" :style="{ backgroundColor: st.color }"></span>
+                {{ st.label }} <strong>{{ st.count }}</strong>
+              </span>
+            </div>
+          </v-col>
+        </v-row>
+      </v-card>
+    </template>
+
+    <!-- Favorite Artists -->
+    <v-card class="bento-card rounded-xl pa-6 mb-8" elevation="0">
+      <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-5">
+        <div class="d-flex align-center ga-3">
+          <div class="section-icon section-icon-heart">
+            <v-icon size="20" color="#FF528C">mdi-heart-outline</v-icon>
+          </div>
+          <div>
+            <h2 class="text-h6 font-weight-bold d-flex align-center ga-2 mb-0">
+              <span>{{ $t('profile.favoriteArtists') }}</span>
+              <span v-if="!statsLoading && favoritePeople.length > 0" class="count-pill">
+                {{ favoritePeople.length }}
+              </span>
+            </h2>
+          </div>
+        </div>
+
+        <v-btn
+          v-if="favoritePeople.length > 0"
+          variant="tonal"
+          color="#8C52FF"
+          rounded="pill"
+          size="small"
+          append-icon="mdi-arrow-right"
+          class="text-none font-weight-semibold"
+          @click="router.push('/library?tab=people')"
+        >
+          {{ $t('profile.viewAllArtists') }}
+        </v-btn>
+      </div>
+
+      <div v-if="statsLoading" class="d-flex flex-wrap ga-3">
+        <v-skeleton-loader v-for="n in 4" :key="n" type="chip" width="150" />
+      </div>
+
+      <div v-else-if="favoritePeople.length > 0" class="fav-artists-grid">
+        <button
+          v-for="person in favoritePeople.slice(0, 12)"
+          :key="person.personId"
+          type="button"
+          class="fav-artist-chip"
+          @click="router.push(`/person/${person.personId}`)"
+        >
+          <img
+            v-if="person.profilePath"
+            :src="`https://image.tmdb.org/t/p/w185${person.profilePath}`"
+            :alt="person.personName"
+            width="42"
+            height="42"
+            loading="lazy"
+            class="fav-artist-avatar"
+          />
+          <span v-else class="fav-artist-avatar fav-artist-avatar-fallback">
+            <v-icon size="20" class="opacity-65">mdi-account-outline</v-icon>
+          </span>
+          <span class="fav-artist-name text-truncate">{{ person.personName }}</span>
+          <v-icon size="15" class="fav-artist-chevron opacity-45">mdi-chevron-right</v-icon>
+        </button>
+      </div>
+
+      <p v-else class="text-body-2 opacity-65 mb-0">
+        {{ $t('profile.noFavoriteArtists') }}
+      </p>
+    </v-card>
 
     <!-- Account & Security -->
     <v-card class="bento-card rounded-xl pa-6" elevation="0">
@@ -717,6 +1066,196 @@ const closeDialogs = () => {
   opacity: 0.68;
 }
 
+.chart-range-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  opacity: 0.8;
+}
+
+:root[data-theme='light'] .chart-range-pill {
+  background: rgba(0, 0, 0, 0.04);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.bar-chart {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  height: 175px;
+  padding-top: 6px;
+}
+
+.bar-chart-ratings {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  cursor: default;
+}
+
+.bar-value {
+  font-size: 0.68rem;
+  font-weight: 700;
+  opacity: 0.75;
+  height: 16px;
+  line-height: 16px;
+  margin-bottom: 4px;
+}
+
+.bar-value-zero {
+  opacity: 0;
+}
+
+.bar-track {
+  flex: 1;
+  width: 100%;
+  max-width: 28px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+:root[data-theme='light'] .bar-track {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.bar-fill {
+  width: 100%;
+  border-radius: 7px 7px 3px 3px;
+  transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
+}
+
+.bar-col:hover .bar-fill:not(.bar-fill-empty) {
+  filter: brightness(1.18);
+}
+
+.bar-fill-activity {
+  background: linear-gradient(180deg, #a78bfa 0%, #7030F0 100%);
+}
+
+.bar-fill-current {
+  background: linear-gradient(180deg, #c4b5fd 0%, #8C52FF 100%);
+}
+
+.bar-fill-peak {
+  background: linear-gradient(180deg, #f472b6 0%, #8C52FF 100%);
+}
+
+.rating-chart-icon {
+  color: #60a5fa;
+}
+
+.bar-fill-rating {
+  background: linear-gradient(180deg, #60a5fa 0%, #4f46e5 100%);
+}
+
+.bar-fill-rating-peak {
+  background: linear-gradient(180deg, #38bdf8 0%, #4338ca 100%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+}
+
+.bar-fill-empty {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme='light'] .bar-fill-empty {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.bar-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  opacity: 0.62;
+  margin-top: 7px;
+  white-space: nowrap;
+}
+
+.bar-label-current {
+  opacity: 1;
+  color: #c4a7ff;
+  font-weight: 700;
+}
+
+:root[data-theme='light'] .bar-label-current {
+  color: #6d28d9;
+}
+
+.segmented-bar {
+  display: flex;
+  width: 100%;
+  height: 11px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme='light'] .segmented-bar {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.seg-part {
+  height: 100%;
+  min-width: 6px;
+  transition: width 0.4s ease, filter 0.15s ease;
+}
+
+.seg-part:hover {
+  filter: brightness(1.15);
+}
+
+.seg-movies {
+  background: #3b82f6;
+}
+
+.seg-series {
+  background: #8C52FF;
+}
+
+.legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+@media (min-width: 960px) {
+  .breakdown-divider {
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  :root[data-theme='light'] .breakdown-divider {
+    border-left-color: rgba(0, 0, 0, 0.08);
+  }
+}
+
 .section-icon {
   width: 38px;
   height: 38px;
@@ -725,6 +1264,91 @@ const closeDialogs = () => {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.section-icon-heart {
+  background: rgba(255, 82, 140, 0.14);
+}
+
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(140, 82, 255, 0.16);
+  border: 1px solid rgba(140, 82, 255, 0.3);
+  color: #c4a7ff;
+}
+
+:root[data-theme='light'] .count-pill {
+  color: #6d28d9;
+}
+
+.fav-artists-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.fav-artist-chip {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 12px 7px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+:root[data-theme='light'] .fav-artist-chip {
+  background: rgba(0, 0, 0, 0.03);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.fav-artist-chip:hover {
+  transform: translateY(-2px);
+  background: rgba(140, 82, 255, 0.1);
+  border-color: rgba(140, 82, 255, 0.45);
+}
+
+.fav-artist-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center 20%;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.fav-artist-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fav-artist-name {
+  flex: 1;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.fav-artist-chevron {
+  flex-shrink: 0;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.fav-artist-chip:hover .fav-artist-chevron {
+  transform: translateX(2px);
+  opacity: 0.9 !important;
 }
 
 .account-rows {

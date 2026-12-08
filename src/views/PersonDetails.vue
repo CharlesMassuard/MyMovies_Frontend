@@ -310,46 +310,49 @@ watch(
 
     <v-container class="content-container pb-16">
       <!-- Skeleton Loading -->
-      <v-row v-if="isLoading">
-        <v-col cols="12" md="3">
-          <v-skeleton-loader type="image" height="390" class="rounded-xl mb-4" />
-          <v-skeleton-loader type="paragraph" class="rounded-xl" />
-        </v-col>
-        <v-col cols="12" md="9" class="px-md-8 pt-md-6">
-          <v-skeleton-loader type="chip" width="120" class="mb-4" />
-          <v-skeleton-loader type="heading" width="340" class="mb-6" />
-          <v-skeleton-loader type="paragraph" class="mb-10" />
-          <v-row>
-            <v-col v-for="n in 4" :key="n" cols="6" sm="3">
-              <v-skeleton-loader type="image" height="230" class="rounded-xl" />
-            </v-col>
-          </v-row>
-        </v-col>
-      </v-row>
+      <template v-if="isLoading">
+        <v-row class="mb-10">
+          <v-col cols="12" sm="4" md="3">
+            <v-skeleton-loader type="image" height="360" class="rounded-xl" />
+          </v-col>
+          <v-col cols="12" sm="8" md="9" class="px-md-6 pt-md-2">
+            <v-skeleton-loader type="chip" width="120" class="mb-4" />
+            <v-skeleton-loader type="heading" width="340" class="mb-5" />
+            <v-skeleton-loader type="list-item-two-line" class="rounded-xl mb-6" />
+            <v-skeleton-loader type="paragraph" />
+          </v-col>
+        </v-row>
+        <v-row>
+          <v-col v-for="n in 6" :key="n" cols="6" sm="4" md="2">
+            <v-skeleton-loader type="image" height="220" class="rounded-xl" />
+          </v-col>
+        </v-row>
+      </template>
 
       <!-- Content -->
-      <v-row v-else-if="personDetails.name">
-        <!-- Left Sidebar -->
-        <v-col cols="12" md="3" class="sidebar-col">
-          <div class="profile-card rounded-xl overflow-hidden">
-            <v-img
-              :src="personDetails.profile_path ? `https://image.tmdb.org/t/p/w500${personDetails.profile_path}` : noPoster"
-              :alt="personDetails.name"
-              cover
-              height="390"
-              class="portrait-img"
-            />
+      <template v-else-if="personDetails.name">
+        <!-- Top Hero: Portrait + Identity, Personal Info & Biography -->
+        <v-row class="mb-10 align-start">
+          <!-- Portrait & Socials -->
+          <v-col cols="12" sm="4" md="3" class="portrait-col">
+            <div class="profile-card rounded-xl overflow-hidden">
+              <v-img
+                :src="personDetails.profile_path ? `https://image.tmdb.org/t/p/w500${personDetails.profile_path}` : noPoster"
+                :alt="personDetails.name"
+                aspect-ratio="2/3"
+                cover
+                class="portrait-img"
+              />
 
-            <div class="pa-5">
-              <!-- Social Links -->
               <div
                 v-if="externalIds.instagram_id || externalIds.twitter_id || externalIds.imdb_id"
-                class="social-links d-flex justify-center ga-3 mb-5 pb-4"
+                class="social-links d-flex justify-center ga-3 pa-4"
               >
                 <v-btn
                   v-if="externalIds.instagram_id"
                   :href="`https://instagram.com/${externalIds.instagram_id}`"
                   target="_blank"
+                  rel="noopener noreferrer"
                   icon
                   variant="tonal"
                   size="small"
@@ -363,6 +366,7 @@ watch(
                   v-if="externalIds.twitter_id"
                   :href="`https://twitter.com/${externalIds.twitter_id}`"
                   target="_blank"
+                  rel="noopener noreferrer"
                   icon
                   variant="tonal"
                   size="small"
@@ -376,6 +380,7 @@ watch(
                   v-if="externalIds.imdb_id"
                   :href="`https://www.imdb.com/name/${externalIds.imdb_id}`"
                   target="_blank"
+                  rel="noopener noreferrer"
                   icon
                   variant="tonal"
                   size="small"
@@ -386,10 +391,52 @@ watch(
                   <v-icon>mdi-movie-roll</v-icon>
                 </v-btn>
               </div>
+            </div>
+          </v-col>
 
-              <h3 class="text-subtitle-1 font-weight-bold mb-4">{{ $t('person.personalInfo') }}</h3>
+          <!-- Identity, Personal Info Grid & Biography -->
+          <v-col cols="12" sm="8" md="9" class="px-md-6 pt-md-2">
+            <!-- Role Pills -->
+            <div class="d-flex align-center flex-wrap ga-2 mb-3">
+              <span v-if="departmentLabel" class="dept-pill">
+                {{ departmentLabel }}
+              </span>
+              <span v-if="directingCredits.length > 0" class="stat-pill">
+                <v-icon size="14" class="mr-1">mdi-movie-open-star-outline</v-icon>
+                {{ directingCredits.length }} {{ $t('person.directedCount', directingCredits.length) }}
+              </span>
+              <span v-if="castCredits.length > 0" class="stat-pill">
+                <v-icon size="14" class="mr-1">mdi-account-star-outline</v-icon>
+                {{ castCredits.length }} {{ $t('person.actedCount', castCredits.length) }}
+              </span>
+            </div>
 
-              <div class="info-list">
+            <div class="d-flex align-center flex-wrap justify-space-between ga-4 mb-5">
+              <h1 class="person-name mb-0">{{ personDetails.name }}</h1>
+              <v-btn
+                :color="isFavorite ? '#FF528C' : '#8C52FF'"
+                :variant="isFavorite ? 'flat' : 'tonal'"
+                rounded="pill"
+                class="text-none font-weight-semibold px-5"
+                :prepend-icon="isFavorite ? 'mdi-heart' : 'mdi-heart-outline'"
+                :loading="favoriteLoading"
+                @click="toggleFavorite"
+              >
+                {{ isFavorite ? $t('person.favorited') : $t('person.addFavorite') }}
+              </v-btn>
+            </div>
+
+            <!-- Personal Info Card (always fully visible at the top on every screen) -->
+            <div
+              v-if="departmentLabel || personDetails.gender || personDetails.birthday || personDetails.deathday || personDetails.place_of_birth"
+              class="personal-info-card rounded-xl pa-4 pa-sm-5 mb-6"
+            >
+              <h2 class="personal-info-heading mb-4">
+                <v-icon size="16" color="#8C52FF" class="mr-2">mdi-card-account-details-outline</v-icon>
+                {{ $t('person.personalInfo') }}
+              </h2>
+
+              <div class="personal-info-grid">
                 <div v-if="departmentLabel" class="info-item">
                   <span class="info-label">{{ $t('person.job') }}</span>
                   <span class="info-val">{{ departmentLabel }}</span>
@@ -405,7 +452,7 @@ watch(
                   <span class="info-val">
                     {{ formatDate(personDetails.birthday) }}
                     <span v-if="!personDetails.deathday" class="opacity-65">
-                      ({{ calculateAge(personDetails.birthday) }} {{ $t('common.yearsOld') }})
+                      ({{ calculateAge(personDetails.birthday) }} {{ $t('common.yearsOld', calculateAge(personDetails.birthday)) }})
                     </span>
                   </span>
                 </div>
@@ -415,207 +462,174 @@ watch(
                   <span class="info-val">
                     {{ formatDate(personDetails.deathday) }}
                     <span class="opacity-65">
-                      ({{ calculateAge(personDetails.birthday, personDetails.deathday) }} {{ $t('common.yearsOld') }})
+                      ({{ calculateAge(personDetails.birthday, personDetails.deathday) }} {{ $t('common.yearsOld', calculateAge(personDetails.birthday, personDetails.deathday)) }})
                     </span>
                   </span>
                 </div>
 
-                <div v-if="personDetails.place_of_birth" class="info-item">
+                <div v-if="personDetails.place_of_birth" class="info-item info-item-wide">
                   <span class="info-label">{{ $t('person.birthPlace') }}</span>
                   <span class="info-val">{{ personDetails.place_of_birth }}</span>
                 </div>
               </div>
             </div>
-          </div>
-        </v-col>
 
-        <!-- Right Main Content -->
-        <v-col cols="12" md="9" class="px-md-8 pt-md-4">
-          <!-- Name + Role Pills -->
-          <div class="d-flex align-center flex-wrap ga-2 mb-3">
-            <span v-if="departmentLabel" class="dept-pill">
-              {{ departmentLabel }}
-            </span>
-            <span v-if="directingCredits.length > 0" class="stat-pill">
-              <v-icon size="14" class="mr-1">mdi-movie-open-star-outline</v-icon>
-              {{ directingCredits.length }} {{ $t('person.directedCount') }}
-            </span>
-            <span v-if="castCredits.length > 0" class="stat-pill">
-              <v-icon size="14" class="mr-1">mdi-account-star-outline</v-icon>
-              {{ castCredits.length }} {{ $t('person.actedCount') }}
-            </span>
-          </div>
-
-          <div class="d-flex align-center flex-wrap justify-space-between ga-4 mb-5">
-            <h1 class="person-name mb-0">{{ personDetails.name }}</h1>
-            <v-btn
-              :color="isFavorite ? '#FF528C' : '#8C52FF'"
-              :variant="isFavorite ? 'flat' : 'tonal'"
-              rounded="pill"
-              class="text-none font-weight-semibold px-5"
-              :prepend-icon="isFavorite ? 'mdi-heart' : 'mdi-heart-outline'"
-              :loading="favoriteLoading"
-              @click="toggleFavorite"
-            >
-              {{ isFavorite ? $t('person.favorited') : $t('person.addFavorite') }}
-            </v-btn>
-          </div>
-
-          <!-- Biography -->
-          <div class="mb-10">
-            <div v-if="personDetails.biography">
-              <p class="biography-text" :class="{ 'bio-collapsed': !showFullBio }">
-                {{ personDetails.biography }}
-              </p>
-              <v-btn
-                v-if="personDetails.biography.length > 450"
-                variant="tonal"
-                color="#8C52FF"
-                rounded="pill"
-                size="small"
-                class="text-none font-weight-semibold mt-3 px-4"
-                @click="showFullBio = !showFullBio"
-              >
-                {{ showFullBio ? $t('common.readLess') : $t('common.readMore') }}
-                <v-icon end size="16">{{ showFullBio ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
-              </v-btn>
-            </div>
-            <p v-else class="opacity-60 font-italic">{{ $t('person.noBiography') }}</p>
-          </div>
-
-          <!-- Known For Carousel -->
-          <div v-if="knownForWorks.length > 0" class="mb-12">
-            <div class="d-flex align-center justify-space-between mb-4">
-              <h2 class="text-h5 font-weight-bold d-flex align-center ga-2">
-                <v-icon color="#8C52FF" size="24">mdi-star-shooting</v-icon>
-                {{ $t('media.knownFor') }}
-              </h2>
-              <div class="d-flex ga-2">
-                <v-btn icon="mdi-chevron-left" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.previous')" @click="scrollKnownFor('prev')" />
-                <v-btn icon="mdi-chevron-right" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.next')" @click="scrollKnownFor('next')" />
-              </div>
-            </div>
-
-            <div ref="knownForScrollRef" class="known-for-track">
-              <div
-                v-for="media in knownForWorks"
-                :key="`kf-${media.media_type}-${media.id}`"
-                class="known-for-card rounded-xl overflow-hidden"
-                @click="goToMedia(media)"
-              >
-                <div class="known-for-poster">
-                  <v-img
-                    :src="media.poster_path ? `https://image.tmdb.org/t/p/w300${media.poster_path}` : noPoster"
-                    aspect-ratio="2/3"
-                    cover
-                  />
-                  <span v-if="media.vote_average > 0" class="kf-rating">
-                    <v-icon size="11" color="#fbbf24" class="mr-1">mdi-star</v-icon>
-                    {{ (Math.round(media.vote_average * 10) / 10).toFixed(1) }}
-                  </span>
-                </div>
-                <div class="pa-3">
-                  <p class="font-weight-bold text-body-2 mb-1 text-truncate" :title="media.title || media.name">
-                    {{ media.title || media.name }}
-                  </p>
-                  <p v-if="media.roleLabel" class="text-caption opacity-70 mb-0 text-truncate" :title="media.roleLabel">
-                    {{ media.roleLabel }}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Filmography Section -->
-          <div v-if="allMergedCredits.length > 0">
-            <div class="d-flex flex-column flex-sm-row align-start align-sm-center justify-space-between ga-4 mb-5">
-              <h2 class="text-h5 font-weight-bold d-flex align-center ga-2">
-                <v-icon color="#8C52FF" size="24">mdi-movie-open-outline</v-icon>
-                {{ $t('media.filmography') }}
-              </h2>
-
-              <!-- Role Filter Pills -->
-              <div v-if="roleFilterTabs.length > 1" class="role-filter-group">
-                <button
-                  v-for="tab in roleFilterTabs"
-                  :key="tab.id"
-                  type="button"
-                  class="role-filter-btn"
-                  :class="{ 'role-filter-active': activeRoleFilter === tab.id }"
-                  @click="activeRoleFilter = tab.id"
+            <!-- Biography -->
+            <div>
+              <div v-if="personDetails.biography">
+                <p class="biography-text" :class="{ 'bio-collapsed': !showFullBio }">
+                  {{ personDetails.biography }}
+                </p>
+                <v-btn
+                  v-if="personDetails.biography.length > 450"
+                  variant="tonal"
+                  color="#8C52FF"
+                  rounded="pill"
+                  size="small"
+                  class="text-none font-weight-semibold mt-3 px-4"
+                  @click="showFullBio = !showFullBio"
                 >
-                  {{ tab.label }}
-                  <span class="role-count">{{ tab.count }}</span>
-                </button>
+                  {{ showFullBio ? $t('common.readLess') : $t('common.readMore') }}
+                  <v-icon end size="16">{{ showFullBio ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+                </v-btn>
+              </div>
+              <p v-else class="opacity-60 font-italic mb-0">{{ $t('person.noBiography') }}</p>
+            </div>
+          </v-col>
+        </v-row>
+
+        <!-- Known For Carousel (Full Width) -->
+        <div v-if="knownForWorks.length > 0" class="mb-12">
+          <div class="d-flex align-center justify-space-between mb-4">
+            <h2 class="text-h5 font-weight-bold d-flex align-center ga-2">
+              <v-icon color="#8C52FF" size="24">mdi-star-shooting</v-icon>
+              {{ $t('media.knownFor') }}
+            </h2>
+            <div class="d-flex ga-2">
+              <v-btn icon="mdi-chevron-left" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.previous')" @click="scrollKnownFor('prev')" />
+              <v-btn icon="mdi-chevron-right" variant="tonal" size="small" rounded="circle" :aria-label="$t('common.next')" @click="scrollKnownFor('next')" />
+            </div>
+          </div>
+
+          <div ref="knownForScrollRef" class="known-for-track">
+            <div
+              v-for="media in knownForWorks"
+              :key="`kf-${media.media_type}-${media.id}`"
+              class="known-for-card rounded-xl overflow-hidden"
+              @click="goToMedia(media)"
+            >
+              <div class="known-for-poster">
+                <v-img
+                  :src="media.poster_path ? `https://image.tmdb.org/t/p/w300${media.poster_path}` : noPoster"
+                  aspect-ratio="2/3"
+                  cover
+                />
+                <span v-if="media.vote_average > 0" class="kf-rating">
+                  <v-icon size="11" color="#fbbf24" class="mr-1">mdi-star</v-icon>
+                  {{ (Math.round(media.vote_average * 10) / 10).toFixed(1) }}
+                </span>
+              </div>
+              <div class="pa-3">
+                <p class="font-weight-bold text-body-2 mb-1 text-truncate" :title="media.title || media.name">
+                  {{ media.title || media.name }}
+                </p>
+                <p v-if="media.roleLabel" class="text-caption opacity-70 mb-0 text-truncate" :title="media.roleLabel">
+                  {{ media.roleLabel }}
+                </p>
               </div>
             </div>
+          </div>
+        </div>
 
-            <!-- Quick Filmography Filter -->
-            <div v-if="allMergedCredits.length > 10" class="mb-6" style="max-width: 360px;">
-              <v-text-field
-                v-model="filmographyQuery"
-                :placeholder="$t('person.filterFilmography')"
-                prepend-inner-icon="mdi-magnify"
-                variant="outlined"
-                density="compact"
-                rounded="pill"
-                clearable
-                hide-details
-              />
+        <!-- Filmography Section (Full Width) -->
+        <div v-if="allMergedCredits.length > 0">
+          <div class="d-flex flex-column flex-sm-row align-start align-sm-center justify-space-between ga-4 mb-5">
+            <h2 class="text-h5 font-weight-bold d-flex align-center ga-2">
+              <v-icon color="#8C52FF" size="24">mdi-movie-open-outline</v-icon>
+              {{ $t('media.filmography') }}
+            </h2>
+
+            <!-- Role Filter Pills -->
+            <div v-if="roleFilterTabs.length > 1" class="role-filter-group">
+              <button
+                v-for="tab in roleFilterTabs"
+                :key="tab.id"
+                type="button"
+                class="role-filter-btn"
+                :class="{ 'role-filter-active': activeRoleFilter === tab.id }"
+                @click="activeRoleFilter = tab.id"
+              >
+                {{ tab.label }}
+                <span class="role-count">{{ tab.count }}</span>
+              </button>
             </div>
+          </div>
 
-            <div class="filmography-container">
-              <div v-for="group in groupedFilmography" :key="group.year" class="year-group mb-7">
-                <div class="d-flex align-center mb-3">
-                  <span class="year-pill mr-3">{{ group.year }}</span>
-                  <div class="year-line"></div>
-                </div>
+          <!-- Quick Filmography Filter -->
+          <div v-if="allMergedCredits.length > 10" class="mb-6" style="max-width: 360px;">
+            <v-text-field
+              v-model="filmographyQuery"
+              :placeholder="$t('person.filterFilmography')"
+              prepend-inner-icon="mdi-magnify"
+              variant="outlined"
+              density="compact"
+              rounded="pill"
+              clearable
+              hide-details
+            />
+          </div>
 
-                <div class="filmography-card rounded-xl overflow-hidden">
-                  <div
-                    v-for="(media, index) in group.items"
-                    :key="`${media.media_type}-${media.id}-${index}`"
-                    class="filmography-row"
-                    @click="goToMedia(media)"
-                  >
-                    <img
-                      :src="media.poster_path ? `https://image.tmdb.org/t/p/w92${media.poster_path}` : noPoster"
-                      :alt="media.title || media.name"
-                      class="filmo-poster"
-                    />
+          <div class="filmography-container">
+            <div v-for="group in groupedFilmography" :key="group.year" class="year-group mb-7">
+              <div class="d-flex align-center mb-3">
+                <span class="year-pill mr-3">{{ group.year }}</span>
+                <div class="year-line"></div>
+              </div>
 
-                    <div class="filmo-info">
-                      <div class="filmo-title">{{ media.title || media.name }}</div>
-                      <div class="filmo-sub">
-                        <span
-                          class="filmo-type"
-                          :class="media.media_type === 'tv' ? 'type-tv' : 'type-movie'"
-                        >
-                          {{ media.media_type === 'tv' ? $t('common.series') : $t('common.movie') }}
-                        </span>
-                        <span v-if="media.creditRole === 'acting' && media.roleLabel" class="filmo-role">
-                          {{ $t('common.asCharacter') }} <strong class="role-highlight">{{ media.roleLabel }}</strong>
-                        </span>
-                        <span v-else-if="media.roleLabel" class="filmo-role">
-                          <strong class="role-highlight">{{ media.roleLabel }}</strong>
-                        </span>
-                      </div>
-                    </div>
+              <div class="filmography-card rounded-xl overflow-hidden">
+                <div
+                  v-for="(media, index) in group.items"
+                  :key="`${media.media_type}-${media.id}-${index}`"
+                  class="filmography-row"
+                  @click="goToMedia(media)"
+                >
+                  <img
+                    :src="media.poster_path ? `https://image.tmdb.org/t/p/w92${media.poster_path}` : noPoster"
+                    :alt="media.title || media.name"
+                    class="filmo-poster"
+                  />
 
-                    <div class="d-flex align-center ga-3 flex-shrink-0">
-                      <span v-if="media.vote_average > 0" class="filmo-rating d-none d-sm-inline-flex">
-                        <v-icon size="13" color="#fbbf24" class="mr-1">mdi-star</v-icon>
-                        {{ (Math.round(media.vote_average * 10) / 10).toFixed(1) }}
+                  <div class="filmo-info">
+                    <div class="filmo-title">{{ media.title || media.name }}</div>
+                    <div class="filmo-sub">
+                      <span
+                        class="filmo-type"
+                        :class="media.media_type === 'tv' ? 'type-tv' : 'type-movie'"
+                      >
+                        {{ media.media_type === 'tv' ? $t('common.series') : $t('common.movie') }}
                       </span>
-                      <v-icon size="18" class="opacity-50">mdi-chevron-right</v-icon>
+                      <span v-if="media.creditRole === 'acting' && media.roleLabel" class="filmo-role">
+                        {{ $t('common.asCharacter') }} <strong class="role-highlight">{{ media.roleLabel }}</strong>
+                      </span>
+                      <span v-else-if="media.roleLabel" class="filmo-role">
+                        <strong class="role-highlight">{{ media.roleLabel }}</strong>
+                      </span>
                     </div>
+                  </div>
+
+                  <div class="d-flex align-center ga-3 flex-shrink-0">
+                    <span v-if="media.vote_average > 0" class="filmo-rating d-none d-sm-inline-flex">
+                      <v-icon size="13" color="#fbbf24" class="mr-1">mdi-star</v-icon>
+                      {{ (Math.round(media.vote_average * 10) / 10).toFixed(1) }}
+                    </span>
+                    <v-icon size="18" class="opacity-50">mdi-chevron-right</v-icon>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </v-col>
-      </v-row>
+        </div>
+      </template>
     </v-container>
   </div>
 
@@ -661,16 +675,17 @@ watch(
   padding-top: calc(var(--header-total-height, 68px) + 36px);
 }
 
-.sidebar-col {
-  position: sticky;
-  top: calc(var(--header-total-height, 68px) + 20px);
-  align-self: flex-start;
+.portrait-col {
+  display: flex;
+  flex-direction: column;
 }
 
 .profile-card {
   background: var(--app-surface);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  width: 100%;
+  max-width: 300px;
 }
 
 :root[data-theme='light'] .profile-card {
@@ -682,24 +697,64 @@ watch(
   background: rgba(255, 255, 255, 0.04);
 }
 
+.portrait-img :deep(img) {
+  object-position: center 20%;
+}
+
 .social-links {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 :root[data-theme='light'] .social-links {
-  border-bottom-color: rgba(0, 0, 0, 0.08);
+  border-top-color: rgba(0, 0, 0, 0.08);
 }
 
-.info-list {
+.personal-info-card {
+  background: var(--app-surface);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme='light'] .personal-info-card {
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.04);
+}
+
+.personal-info-heading {
   display: flex;
-  flex-direction: column;
-  gap: 14px;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.78;
+}
+
+.personal-info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px 22px;
 }
 
 .info-item {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  min-width: 0;
+}
+
+.info-item-wide {
+  grid-column: span 2;
+}
+
+@media (max-width: 599px) {
+  .profile-card {
+    max-width: 240px;
+    margin: 0 auto;
+  }
+
+  .info-item-wide {
+    grid-column: span 1;
+  }
 }
 
 .info-label {
@@ -979,11 +1034,5 @@ watch(
   font-size: 0.82rem;
   font-weight: 600;
   opacity: 0.85;
-}
-
-@media (max-width: 960px) {
-  .sidebar-col {
-    position: static;
-  }
 }
 </style>

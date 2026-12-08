@@ -131,10 +131,10 @@ const shareLink = async () => {
           </template>
           <template v-else>
             <span v-if="seasonsCount">
-              {{ seasonsCount }} {{ seasonsCount > 1 ? $t('media.seasonsPlural') : $t('media.seasons') }}
+              {{ seasonsCount }} {{ $t('media.seasons', seasonsCount) }}
             </span>
             <span v-if="seasonsCount && episodesCount" class="meta-dot">•</span>
-            <span v-if="episodesCount">{{ episodesCount }} {{ $t('media.episodes') }}</span>
+            <span v-if="episodesCount">{{ episodesCount }} {{ $t('media.episodes', episodesCount) }}</span>
             <template v-if="runtimeFormatted">
               <span class="meta-dot">•</span>
               <span>{{ runtimeFormatted }}</span>

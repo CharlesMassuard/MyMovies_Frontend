@@ -31,6 +31,78 @@ const mobileMenuOpen = ref(false);
 let debounceTimer = null;
 let searchRequestId = 0;
 
+const RECENT_SEARCHES_KEY = 'mymovies-recent-searches';
+const MAX_RECENT_SEARCHES = 6;
+
+const loadRecentSearches = () => {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_RECENT_SEARCHES) : [];
+  } catch {
+    return [];
+  }
+};
+
+const recentSearches = ref(loadRecentSearches());
+
+const persistRecentSearches = () => {
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recentSearches.value));
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+};
+
+const addRecentItem = (item) => {
+  if (!item?.id || !item?.title) return;
+  const entry = {
+    kind: 'item',
+    id: item.id,
+    title: item.title,
+    media_type: item.media_type || 'movie',
+    poster_path: item.poster_path || null,
+    year: item.year || null,
+    subtitle: item.subtitle || null
+  };
+  const filtered = recentSearches.value.filter(
+    r => !(r.kind === 'item' && r.id === entry.id && r.media_type === entry.media_type)
+  );
+  recentSearches.value = [entry, ...filtered].slice(0, MAX_RECENT_SEARCHES);
+  persistRecentSearches();
+};
+
+const addRecentQuery = (queryText) => {
+  const q = (queryText || '').trim();
+  if (q.length < 2) return;
+  const normalized = q.toLowerCase();
+  const filtered = recentSearches.value.filter(
+    r => !(r.kind === 'query' && (r.query || '').toLowerCase() === normalized)
+  );
+  recentSearches.value = [{ kind: 'query', query: q }, ...filtered].slice(0, MAX_RECENT_SEARCHES);
+  persistRecentSearches();
+};
+
+const removeRecentSearch = (index) => {
+  recentSearches.value = recentSearches.value.filter((_, idx) => idx !== index);
+  persistRecentSearches();
+  if (recentSearches.value.length === 0 && searchQuery.value.trim().length < 2) {
+    showDropdown.value = false;
+  }
+};
+
+const clearRecentSearches = () => {
+  recentSearches.value = [];
+  persistRecentSearches();
+  if (searchQuery.value.trim().length < 2) {
+    showDropdown.value = false;
+  }
+};
+
+const isShowingRecent = computed(
+  () => searchQuery.value.trim().length < 2 && recentSearches.value.length > 0
+);
+
 const dialogConfirmation = ref(false);
 const scrollY = ref(0);
 
@@ -182,8 +254,9 @@ watch(searchQuery, (newVal) => {
   if (trimmed.length < 2) {
     suggestions.value = [];
     hasSearched.value = false;
-    showDropdown.value = false;
     activeIndex.value = -1;
+    const isFocused = document.activeElement === searchInputRef.value;
+    showDropdown.value = isFocused && recentSearches.value.length > 0;
     return;
   }
   debounceTimer = setTimeout(() => {
@@ -193,6 +266,7 @@ watch(searchQuery, (newVal) => {
 
 const selectSuggestion = (item) => {
   if (!item) return;
+  addRecentItem(item);
   showDropdown.value = false;
   activeIndex.value = -1;
   searchQuery.value = '';
@@ -207,24 +281,38 @@ const selectSuggestion = (item) => {
   }
 };
 
+const selectRecentEntry = (entry) => {
+  if (!entry) return;
+  if (entry.kind === 'item') {
+    selectSuggestion(entry);
+  } else if (entry.query) {
+    searchQuery.value = entry.query;
+    submitFullSearch();
+  }
+};
+
 const clearSearch = () => {
   searchQuery.value = '';
   suggestions.value = [];
   hasSearched.value = false;
-  showDropdown.value = false;
   activeIndex.value = -1;
+  showDropdown.value = recentSearches.value.length > 0;
   searchInputRef.value?.focus();
 };
 
 const handleSearchFocus = () => {
   if (searchQuery.value.trim().length >= 2 && (suggestions.value.length > 0 || hasSearched.value)) {
     showDropdown.value = true;
+  } else if (searchQuery.value.trim().length < 2 && recentSearches.value.length > 0) {
+    showDropdown.value = true;
+    activeIndex.value = -1;
   }
 };
 
 const submitFullSearch = () => {
   const q = searchQuery.value.trim();
   if (!q) return;
+  addRecentQuery(q);
   clearTimeout(debounceTimer);
   searchRequestId++;
   showDropdown.value = false;
@@ -245,27 +333,34 @@ watch(
 );
 
 const handleSearchKeydown = (e) => {
+  const listLength = isShowingRecent.value ? recentSearches.value.length : suggestions.value.length;
   if (e.key === 'Escape') {
     showDropdown.value = false;
     activeIndex.value = -1;
     searchInputRef.value?.blur();
   } else if (e.key === 'ArrowDown' && showDropdown.value) {
     e.preventDefault();
-    if (suggestions.value.length > 0) {
-      activeIndex.value = (activeIndex.value + 1) % suggestions.value.length;
+    if (listLength > 0) {
+      activeIndex.value = (activeIndex.value + 1) % listLength;
     }
   } else if (e.key === 'ArrowUp' && showDropdown.value) {
     e.preventDefault();
-    if (suggestions.value.length > 0) {
-      activeIndex.value = activeIndex.value <= 0 ? suggestions.value.length - 1 : activeIndex.value - 1;
+    if (listLength > 0) {
+      activeIndex.value = activeIndex.value <= 0 ? listLength - 1 : activeIndex.value - 1;
     }
   } else if (e.key === 'Enter') {
     e.preventDefault();
-    if (showDropdown.value && activeIndex.value >= 0 && suggestions.value[activeIndex.value]) {
-      selectSuggestion(suggestions.value[activeIndex.value]);
-    } else {
-      submitFullSearch();
+    if (showDropdown.value && activeIndex.value >= 0) {
+      if (isShowingRecent.value && recentSearches.value[activeIndex.value]) {
+        selectRecentEntry(recentSearches.value[activeIndex.value]);
+        return;
+      }
+      if (!isShowingRecent.value && suggestions.value[activeIndex.value]) {
+        selectSuggestion(suggestions.value[activeIndex.value]);
+        return;
+      }
     }
+    submitFullSearch();
   }
 };
 
@@ -310,11 +405,17 @@ const returnMain = () => {
               </template>
               <v-list-item-title class="text-body-2 font-weight-medium">{{ $t('header.explore') }}</v-list-item-title>
             </v-list-item>
-            <v-list-item v-if="authStore.isAuthenticated" to="/library" rounded="lg">
+            <v-list-item v-if="authStore.isAuthenticated" to="/library" rounded="lg" class="mb-1">
               <template v-slot:prepend>
                 <v-icon size="20" class="mr-3">mdi-bookmark-multiple-outline</v-icon>
               </template>
               <v-list-item-title class="text-body-2 font-weight-medium">{{ $t('header.library') }}</v-list-item-title>
+            </v-list-item>
+            <v-list-item v-if="authStore.isAuthenticated" to="/calendar" rounded="lg">
+              <template v-slot:prepend>
+                <v-icon size="20" class="mr-3">mdi-calendar-month-outline</v-icon>
+              </template>
+              <v-list-item-title class="text-body-2 font-weight-medium">{{ $t('header.calendar') }}</v-list-item-title>
             </v-list-item>
           </v-list>
         </v-menu>
@@ -347,6 +448,15 @@ const returnMain = () => {
           >
             <v-icon size="17" class="mr-1">mdi-bookmark-multiple-outline</v-icon>
             <span>{{ $t('header.library') }}</span>
+          </router-link>
+          <router-link
+            v-if="authStore.isAuthenticated"
+            to="/calendar"
+            class="nav-link"
+            active-class="nav-link-active"
+          >
+            <v-icon size="17" class="mr-1">mdi-calendar-month-outline</v-icon>
+            <span>{{ $t('header.calendar') }}</span>
           </router-link>
         </nav>
       </div>
@@ -389,7 +499,83 @@ const returnMain = () => {
           <!-- Custom Search Results Dropdown -->
           <transition name="dropdown-fade">
             <div v-if="showDropdown" class="search-dropdown">
-              <div v-if="loadingSuggestions && suggestions.length === 0" class="dropdown-state">
+              <!-- Recent Searches (when input is empty) -->
+              <div v-if="isShowingRecent" class="dropdown-results">
+                <div class="recent-header">
+                  <span class="recent-title">
+                    <v-icon size="14" class="mr-1">mdi-history</v-icon>
+                    {{ $t('header.recentSearches') }}
+                  </span>
+                  <button type="button" class="recent-clear-btn" @click.stop="clearRecentSearches">
+                    {{ $t('header.clearHistory') }}
+                  </button>
+                </div>
+
+                <div
+                  v-for="(entry, idx) in recentSearches"
+                  :key="entry.kind === 'item' ? `rec-${entry.media_type}-${entry.id}` : `rec-q-${entry.query}`"
+                  role="button"
+                  tabindex="0"
+                  class="suggestion-row"
+                  :class="{ 'suggestion-row-active': idx === activeIndex }"
+                  @mouseenter="activeIndex = idx"
+                  @click="selectRecentEntry(entry)"
+                  @keydown.enter.prevent="selectRecentEntry(entry)"
+                >
+                  <template v-if="entry.kind === 'item'">
+                    <img
+                      :src="entry.poster_path ? `https://image.tmdb.org/t/p/w92${entry.poster_path}` : noPoster"
+                      :alt="entry.title"
+                      class="suggestion-poster recent-poster"
+                      :class="{ 'suggestion-avatar': entry.media_type === 'person' }"
+                    />
+                    <div class="suggestion-info">
+                      <div class="suggestion-title">{{ entry.title }}</div>
+                      <div class="suggestion-meta">
+                        <span
+                          class="type-pill"
+                          :class="
+                            entry.media_type === 'serie'
+                              ? 'type-serie'
+                              : entry.media_type === 'person'
+                              ? 'type-person'
+                              : 'type-movie'
+                          "
+                        >
+                          {{
+                            entry.media_type === 'serie'
+                              ? $t('header.typeSeries')
+                              : entry.media_type === 'person'
+                              ? $t('header.typePerson')
+                              : $t('header.typeMovie')
+                          }}
+                        </span>
+                        <span v-if="entry.year" class="meta-text">{{ entry.year }}</span>
+                        <span v-else-if="entry.subtitle" class="meta-text">{{ entry.subtitle }}</span>
+                      </div>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <span class="recent-query-icon">
+                      <v-icon size="16">mdi-magnify</v-icon>
+                    </span>
+                    <div class="suggestion-info">
+                      <div class="suggestion-title">{{ entry.query }}</div>
+                    </div>
+                  </template>
+
+                  <button
+                    type="button"
+                    class="recent-remove-btn"
+                    :aria-label="$t('common.delete')"
+                    @click.stop="removeRecentSearch(idx)"
+                  >
+                    <v-icon size="14">mdi-close</v-icon>
+                  </button>
+                </div>
+              </div>
+
+              <div v-else-if="loadingSuggestions && suggestions.length === 0" class="dropdown-state">
                 <v-progress-circular indeterminate size="22" width="2" color="#8C52FF" class="mr-3" />
                 <span class="text-body-2 opacity-75">{{ $t('common.loading') }}</span>
               </div>
@@ -890,6 +1076,102 @@ const returnMain = () => {
 .suggestion-arrow {
   opacity: 0.4;
   flex-shrink: 0;
+}
+
+.recent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 4px;
+}
+
+:root[data-theme='light'] .recent-header {
+  border-bottom-color: rgba(0, 0, 0, 0.08);
+}
+
+.recent-title {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.62;
+}
+
+.recent-clear-btn {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  opacity: 0.65;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.recent-clear-btn:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme='light'] .recent-clear-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.recent-poster {
+  width: 34px;
+  height: 48px;
+}
+
+.recent-poster.suggestion-avatar {
+  width: 36px;
+  height: 36px;
+}
+
+.recent-query-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+:root[data-theme='light'] .recent-query-icon {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.recent-remove-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.45;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.recent-remove-btn:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme='light'] .recent-remove-btn:hover {
+  background: rgba(0, 0, 0, 0.08);
 }
 
 .suggestion-row-active .suggestion-arrow {

@@ -33,7 +33,7 @@ defineEmits(['select-season']);
           <v-card-text class="pa-3">
             <p class="font-weight-bold mb-1 text-truncate text-body-2">{{ season.name }}</p>
             <p class="text-caption text-medium-emphasis mb-0">
-              {{ season.episode_count }} {{ $t('media.episodes') }}
+              {{ season.episode_count }} {{ $t('media.episodes', season.episode_count || 0) }}
             </p>
             <p v-if="season.air_date" class="text-caption text-medium-emphasis">
               {{ season.air_date.split('-')[0] }}

@@ -32,7 +32,7 @@ const tmdbScoreText = computed(() => {
   if (!props.details.vote_average) return null;
   const score = (Math.round(props.details.vote_average * 10) / 10).toFixed(1).replace('.', ',');
   const votes = props.details.vote_count
-    ? ` · ${new Intl.NumberFormat(locale.value).format(props.details.vote_count)} ${t('media.votes')}`
+    ? ` · ${new Intl.NumberFormat(locale.value).format(props.details.vote_count)} ${t('media.votes', props.details.vote_count)}`
     : '';
   return `${score} / 10${votes}`;
 });
@@ -70,11 +70,11 @@ const metadataRows = computed(() => {
       rows.push({ label: t('media.broadcast'), value: props.periodYears });
     }
     if (props.details.number_of_seasons) {
-      const seasonsLabel =
-        props.details.number_of_seasons > 1 ? t('media.seasonsPlural') : t('media.seasons');
+      const seasonsLabel = t('media.seasons', props.details.number_of_seasons);
+      const episodesCount = props.details.number_of_episodes || 0;
       rows.push({
         label: t('episodes.seasons'),
-        value: `${props.details.number_of_seasons} ${seasonsLabel} · ${props.details.number_of_episodes || 0} ${t('media.episodes')}`
+        value: `${props.details.number_of_seasons} ${seasonsLabel} · ${episodesCount} ${t('media.episodes', episodesCount)}`
       });
     }
     if (props.runtimeFullFormatted && props.runtimeFullFormatted !== t('common.durationUnknown')) {

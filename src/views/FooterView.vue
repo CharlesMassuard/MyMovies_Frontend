@@ -32,8 +32,20 @@ const activeLogo = computed(() =>
               class="footer-logo"
             />
           </router-link>
-          <p class="footer-tagline mb-0">
+          <p class="footer-tagline mb-4">
             {{ $t('footer.tagline') }}
+          </p>
+          <p class="footer-creator mb-0">
+            {{ $t('footer.createdByPrefix') }} <strong>Charles Massuard</strong>.<br />
+            {{ $t('footer.moreProjectsPrefix') }}
+            <a
+              href="https://charlesmassuard.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="footer-creator-link"
+            >
+              charlesmassuard.com<v-icon size="12" class="ml-1" aria-hidden="true">mdi-open-in-new</v-icon>
+            </a>
           </p>
         </v-col>
 
@@ -44,6 +56,7 @@ const activeLogo = computed(() =>
             <router-link to="/" class="footer-link">{{ $t('footer.home') }}</router-link>
             <router-link to="/explore" class="footer-link">{{ $t('header.explore') }}</router-link>
             <router-link v-if="authStore.isAuthenticated" to="/library" class="footer-link">{{ $t('footer.library') }}</router-link>
+            <router-link v-if="authStore.isAuthenticated" to="/calendar" class="footer-link">{{ $t('header.calendar') }}</router-link>
             <router-link v-if="authStore.isAuthenticated" to="/profil" class="footer-link">{{ $t('footer.profile') }}</router-link>
             <router-link v-if="authStore.isAuthenticated" to="/settings" class="footer-link">{{ $t('profile.settings') }}</router-link>
           </nav>
@@ -114,6 +127,37 @@ const activeLogo = computed(() =>
   line-height: 1.65;
   opacity: 0.68;
   max-width: 360px;
+}
+
+.footer-creator {
+  font-size: 0.82rem;
+  line-height: 1.6;
+  opacity: 0.78;
+  max-width: 380px;
+}
+
+.footer-creator-link {
+  display: inline-flex;
+  align-items: center;
+  color: #a78bfa;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(167, 139, 250, 0.35);
+  transition: color 0.18s ease, border-color 0.18s ease;
+}
+
+.footer-creator-link:hover {
+  color: #c4b5fd;
+  border-bottom-color: currentColor;
+}
+
+:root[data-theme='light'] .footer-creator-link {
+  color: #7030F0;
+  border-bottom-color: rgba(112, 48, 240, 0.32);
+}
+
+:root[data-theme='light'] .footer-creator-link:hover {
+  color: #5b21b6;
 }
 
 .footer-heading {
