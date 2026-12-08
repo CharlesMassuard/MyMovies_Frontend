@@ -83,7 +83,14 @@ const goToday = () => {
 const matchesFilter = (ev, filter) => {
   if (filter === 'all') return true;
   if (filter === 'movie') return ev.type === 'MOVIE_RELEASE' || (ev.type === 'FAVORITE_PERSON' && ev.mediaType === 'movie');
-  if (filter === 'episode') return ev.type === 'EPISODE_AIR' || ev.type === 'SERIE_RELEASE' || (ev.type === 'FAVORITE_PERSON' && ev.mediaType === 'serie');
+  if (filter === 'episode') {
+    return (
+      ev.type === 'EPISODE_AIR' ||
+      ev.type === 'SERIE_RELEASE' ||
+      ev.type === 'NEW_SEASON' ||
+      (ev.type === 'FAVORITE_PERSON' && ev.mediaType === 'serie')
+    );
+  }
   if (filter === 'favorite') return ev.type === 'FAVORITE_PERSON' || Boolean(ev.personName);
   return true;
 };
@@ -260,15 +267,41 @@ const formatDateHeading = (iso) => {
 
 const eventTypeClass = (ev) => {
   if (ev.type === 'FAVORITE_PERSON') return 'ev-favorite';
-  if (ev.type === 'EPISODE_AIR' || ev.type === 'SERIE_RELEASE') return 'ev-episode';
+  if (ev.type === 'EPISODE_AIR' || ev.type === 'SERIE_RELEASE' || ev.type === 'NEW_SEASON') return 'ev-episode';
   return 'ev-movie';
 };
 
 const eventTypeLabel = (ev) => {
+  if (ev.type === 'NEW_SEASON') return t('home.newSeason');
   if (ev.type === 'EPISODE_AIR') return ev.episodeCode || t('common.series');
   if (ev.type === 'SERIE_RELEASE') return t('common.series');
   if (ev.type === 'FAVORITE_PERSON') return ev.mediaType === 'serie' ? t('common.series') : t('common.movie');
   return t('common.movie');
+};
+
+const eventSubtitle = (ev) => {
+  if (ev.type === 'NEW_SEASON') {
+    const parts = [];
+    if (ev.seasonNumber) {
+      parts.push(`${t('media.seasons', 1).replace(/^./, c => c.toUpperCase())} ${ev.seasonNumber}`);
+    } else if (ev.subtitle) {
+      parts.push(ev.subtitle);
+    }
+    if (ev.episodeCount) {
+      parts.push(`${ev.episodeCount} ${t('media.episodes', ev.episodeCount)}`);
+    }
+    return parts.join(' · ');
+  }
+  if (ev.type === 'EPISODE_AIR' && ev.subtitle) return ev.subtitle;
+  return '';
+};
+
+const eventTooltip = (ev) => {
+  if (ev.type === 'NEW_SEASON') {
+    const sub = eventSubtitle(ev);
+    return `${ev.title} · ${t('home.newSeason')}${sub ? ` (${sub})` : ''}${ev.personName ? ` — ${ev.personName}` : ''}`;
+  }
+  return `${ev.title}${ev.episodeCode ? ` · ${ev.episodeCode}` : ''}${ev.personName ? ` (${ev.personName})` : ''}`;
 };
 
 const openEvent = (ev) => {
@@ -455,10 +488,11 @@ onMounted(fetchCalendar);
                   type="button"
                   class="event-pill card-tooltip"
                   :class="eventTypeClass(ev)"
-                  :data-tooltip="`${ev.title}${ev.episodeCode ? ` · ${ev.episodeCode}` : ''}${ev.personName ? ` (${ev.personName})` : ''}`"
+                  :data-tooltip="eventTooltip(ev)"
                   @click.stop="openEvent(ev)"
                 >
-                  <span v-if="ev.episodeCode" class="ev-code">{{ ev.episodeCode }}</span>
+                  <span v-if="ev.type === 'NEW_SEASON'" class="ev-code">{{ ev.episodeCode || $t('home.newSeason') }}</span>
+                  <span v-else-if="ev.episodeCode" class="ev-code">{{ ev.episodeCode }}</span>
                   <span class="ev-title">{{ ev.title }}</span>
                 </button>
               </div>
@@ -500,8 +534,8 @@ onMounted(fetchCalendar);
                     </button>
                   </div>
                   <div class="agenda-title text-truncate">{{ ev.title }}</div>
-                  <div v-if="ev.subtitle && ev.type === 'EPISODE_AIR'" class="agenda-sub text-truncate">
-                    {{ ev.subtitle }}
+                  <div v-if="eventSubtitle(ev)" class="agenda-sub text-truncate">
+                    {{ eventSubtitle(ev) }}
                   </div>
                 </div>
                 <v-icon size="18" class="opacity-45 flex-shrink-0">mdi-chevron-right</v-icon>
@@ -564,8 +598,8 @@ onMounted(fetchCalendar);
                         </button>
                       </div>
                       <div class="agenda-title text-truncate">{{ ev.title }}</div>
-                      <div v-if="ev.subtitle && ev.type === 'EPISODE_AIR'" class="agenda-sub text-truncate">
-                        {{ ev.subtitle }}
+                      <div v-if="eventSubtitle(ev)" class="agenda-sub text-truncate">
+                        {{ eventSubtitle(ev) }}
                       </div>
                     </div>
                     <v-icon size="18" class="opacity-45 flex-shrink-0">mdi-chevron-right</v-icon>

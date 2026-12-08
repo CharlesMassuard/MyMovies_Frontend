@@ -37,6 +37,7 @@ export function useMediaDetails(mediaType, mediaId) {
   const statusUserMedia = ref('UNDEFINED');
   const textWatchedWithDate = ref('');
   const watchedDateIso = ref(null);
+  const addedDateIso = ref(null);
 
   // Series season state
   const selectedSeasonInfo = ref(null);
@@ -245,11 +246,19 @@ export function useMediaDetails(mediaType, mediaId) {
 
   const hasNewEpisodeToCatchUp = computed(() => {
     if (isMovie.value || statusUserMedia.value !== 'WATCHED') return false;
-    if (!watchedDateIso.value || watchedDateIso.value.startsWith('1970-01-01')) return false;
-    const airDate = details.value.last_episode_to_air?.air_date;
-    if (!airDate) return false;
+    const referenceIso =
+      watchedDateIso.value && !watchedDateIso.value.startsWith('1970-01-01')
+        ? watchedDateIso.value
+        : addedDateIso.value;
+    if (!referenceIso || referenceIso.startsWith('1970-01-01')) return false;
     const today = todayIso();
-    return airDate > watchedDateIso.value && airDate <= today;
+    const airDate = details.value.last_episode_to_air?.air_date;
+    if (airDate && airDate > referenceIso && airDate <= today) return true;
+    // Fallback: check newly aired season if last_episode_to_air hasn't rolled over yet
+    const seasons = details.value.seasons || [];
+    return seasons.some(
+      s => s.season_number > 0 && s.air_date && s.air_date > referenceIso && s.air_date <= today
+    );
   });
 
   const handleAuthError = (error) => {
@@ -297,8 +306,15 @@ export function useMediaDetails(mediaType, mediaId) {
       (mRes.data || []).forEach(i => {
         if (i.movie?.id) map[`movie-${i.movie.id}`] = i.status;
       });
+      const currentIdNum = Number(mediaId.value);
+      addedDateIso.value = null;
       (sRes.data || []).forEach(i => {
-        if (i.serie?.id) map[`serie-${i.serie.id}`] = i.status;
+        if (i.serie?.id) {
+          map[`serie-${i.serie.id}`] = i.status;
+          if (!isMovie.value && i.serie.id === currentIdNum && i.dateAdded) {
+            addedDateIso.value = String(i.dateAdded).slice(0, 10);
+          }
+        }
       });
       libraryStatusMap.value = map;
     } catch {
