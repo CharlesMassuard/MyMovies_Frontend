@@ -318,6 +318,7 @@ onUnmounted(() => {
             :progressVersion="episodeProgressVersion"
             @close="selectedSeasonInfo = null; activeSeasonNumber = null"
             @watched-latest-episode="hasNewEpisodeToCatchUp ? markLatestEpisodeWatched() : null"
+            @require-auth="authMessage = $t('auth.mustLogin'); dialogAuth = true"
           />
         </section>
 

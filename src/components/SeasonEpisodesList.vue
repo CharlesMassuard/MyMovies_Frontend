@@ -2,8 +2,11 @@
 import { ref, computed, watch } from 'vue';
 import noPoster from '../assets/noPosterAvailable.webp';
 import { useI18n } from 'vue-i18n';
+import apiClient from '../api/client';
+import { useAuthStore } from '../stores/auth';
 
 const { t } = useI18n();
+const authStore = useAuthStore();
 
 const props = defineProps({
   seasonInfo: Object,
@@ -13,9 +16,11 @@ const props = defineProps({
   progressVersion: { type: Number, default: 0 }
 });
 
-const emit = defineEmits(['close', 'watched-latest-episode']);
+const emit = defineEmits(['close', 'watched-latest-episode', 'require-auth']);
 
 const watchedEpisodes = ref([]);
+const savingProgress = ref(false);
+let loadRequestId = 0;
 
 const todayIso = () => {
   const d = new Date();
@@ -31,27 +36,74 @@ const releasedEpisodes = computed(() =>
   (props.seasonInfo?.episodes || []).filter(isEpisodeReleased)
 );
 
-const storageKey = computed(() => {
+const legacyStorageKey = computed(() => {
   if (!props.serieId || !props.seasonInfo) return null;
   return `mymovies-ep-progress-${props.serieId}-s${props.seasonInfo.season_number}`;
 });
 
-const loadWatched = () => {
-  if (!storageKey.value) {
-    watchedEpisodes.value = [];
-    return;
-  }
+const readLegacyLocalEpisodes = () => {
+  if (!legacyStorageKey.value) return [];
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey.value) || '[]');
-    watchedEpisodes.value = Array.isArray(saved) ? saved : [];
+    const saved = JSON.parse(localStorage.getItem(legacyStorageKey.value) || '[]');
+    return Array.isArray(saved) ? saved.filter(n => Number.isInteger(n) && n > 0) : [];
   } catch {
-    watchedEpisodes.value = [];
+    return [];
   }
 };
 
-const saveWatched = () => {
-  if (!storageKey.value) return;
-  localStorage.setItem(storageKey.value, JSON.stringify(watchedEpisodes.value));
+const clearLegacyLocalEpisodes = () => {
+  if (!legacyStorageKey.value) return;
+  try {
+    localStorage.removeItem(legacyStorageKey.value);
+  } catch {
+    // Ignore storage error
+  }
+};
+
+const loadWatched = async () => {
+  if (!props.serieId || !props.seasonInfo || !authStore.isAuthenticated) {
+    watchedEpisodes.value = [];
+    return;
+  }
+
+  const reqId = ++loadRequestId;
+  const serieId = props.serieId;
+  const seasonNum = props.seasonInfo.season_number;
+
+  try {
+    const res = await apiClient.get(`/user/series/${serieId}/episodes/season/${seasonNum}`);
+    if (reqId !== loadRequestId) return;
+
+    const fromDb = Array.isArray(res.data) ? res.data : [];
+
+    // Seamless one-time migration from legacy localStorage to DB if DB is empty for this season
+    if (fromDb.length === 0) {
+      const legacy = readLegacyLocalEpisodes();
+      if (legacy.length > 0) {
+        watchedEpisodes.value = legacy;
+        try {
+          const migrated = await apiClient.put(`/user/series/${serieId}/episodes/season/${seasonNum}`, {
+            episodeNumbers: legacy
+          });
+          if (reqId === loadRequestId && Array.isArray(migrated.data)) {
+            watchedEpisodes.value = migrated.data;
+          }
+          clearLegacyLocalEpisodes();
+        } catch (err) {
+          console.error('Erreur migration épisodes vus:', err);
+        }
+        return;
+      }
+    } else {
+      clearLegacyLocalEpisodes();
+    }
+
+    watchedEpisodes.value = fromDb;
+  } catch (err) {
+    if (reqId !== loadRequestId) return;
+    console.error('Erreur chargement épisodes vus:', err);
+    watchedEpisodes.value = [];
+  }
 };
 
 const isEpisodeWatched = (epNum) => watchedEpisodes.value.includes(epNum);
@@ -64,18 +116,37 @@ const isLatestAiredEpisode = (episode) => {
   );
 };
 
-const toggleEpisode = (episode) => {
-  if (!isEpisodeReleased(episode)) return;
+const toggleEpisode = async (episode) => {
+  if (!isEpisodeReleased(episode) || !props.serieId || !props.seasonInfo) return;
+  if (!authStore.isAuthenticated) {
+    emit('require-auth');
+    return;
+  }
+
   const epNum = episode.episode_number;
-  if (isEpisodeWatched(epNum)) {
-    watchedEpisodes.value = watchedEpisodes.value.filter(n => n !== epNum);
-  } else {
+  const seasonNum = props.seasonInfo.season_number;
+  const previous = [...watchedEpisodes.value];
+  const willBeWatched = !isEpisodeWatched(epNum);
+
+  if (willBeWatched) {
     watchedEpisodes.value = [...watchedEpisodes.value, epNum];
-    if (isLatestAiredEpisode(episode)) {
+  } else {
+    watchedEpisodes.value = watchedEpisodes.value.filter(n => n !== epNum);
+  }
+
+  try {
+    await apiClient.put(
+      `/user/series/${props.serieId}/episodes/season/${seasonNum}/episode/${epNum}`,
+      { watched: willBeWatched }
+    );
+    clearLegacyLocalEpisodes();
+    if (willBeWatched && isLatestAiredEpisode(episode)) {
       emit('watched-latest-episode');
     }
+  } catch (err) {
+    console.error('Erreur mise à jour épisode vu:', err);
+    watchedEpisodes.value = previous;
   }
-  saveWatched();
 };
 
 const allWatched = computed(() => {
@@ -90,20 +161,46 @@ const progressPercent = computed(() => {
   return Math.round((watchedReleased / total) * 100);
 });
 
-const toggleAllSeason = () => {
+const toggleAllSeason = async () => {
+  if (!props.serieId || !props.seasonInfo || savingProgress.value) return;
+  if (!authStore.isAuthenticated) {
+    emit('require-auth');
+    return;
+  }
+
   const released = releasedEpisodes.value;
-  if (allWatched.value) {
-    watchedEpisodes.value = [];
-  } else {
-    watchedEpisodes.value = released.map(e => e.episode_number);
-    if (released.some(isLatestAiredEpisode)) {
+  const seasonNum = props.seasonInfo.season_number;
+  const previous = [...watchedEpisodes.value];
+  const markingAll = !allWatched.value;
+  const nextList = markingAll ? released.map(e => e.episode_number) : [];
+
+  watchedEpisodes.value = nextList;
+  savingProgress.value = true;
+
+  try {
+    const res = await apiClient.put(`/user/series/${props.serieId}/episodes/season/${seasonNum}`, {
+      episodeNumbers: nextList
+    });
+    if (Array.isArray(res.data)) {
+      watchedEpisodes.value = res.data;
+    }
+    clearLegacyLocalEpisodes();
+    if (markingAll && released.some(isLatestAiredEpisode)) {
       emit('watched-latest-episode');
     }
+  } catch (err) {
+    console.error('Erreur mise à jour saison vue:', err);
+    watchedEpisodes.value = previous;
+  } finally {
+    savingProgress.value = false;
   }
-  saveWatched();
 };
 
-watch([() => props.seasonInfo, () => props.progressVersion], loadWatched, { immediate: true });
+watch(
+  [() => props.seasonInfo, () => props.progressVersion, () => authStore.isAuthenticated],
+  loadWatched,
+  { immediate: true }
+);
 
 const formatDate = (dateString) => {
   if (!dateString) return t('common.unknownDate');

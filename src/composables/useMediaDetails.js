@@ -538,20 +538,17 @@ export function useMediaDetails(mediaType, mediaId) {
       statusUserMedia.value = 'WATCHED';
       watchedDateIso.value = today;
 
-      // Auto-check the latest aired episode in local episode progress
+      // Auto-check the latest aired episode in the database (synced across devices)
       const lastEp = details.value.last_episode_to_air;
       if (!isMovie.value && lastEp?.season_number != null && lastEp?.episode_number != null) {
-        const key = `mymovies-ep-progress-${mediaId.value}-s${lastEp.season_number}`;
         try {
-          const saved = JSON.parse(localStorage.getItem(key) || '[]');
-          const list = Array.isArray(saved) ? saved : [];
-          if (!list.includes(lastEp.episode_number)) {
-            list.push(lastEp.episode_number);
-            localStorage.setItem(key, JSON.stringify(list));
-          }
+          await apiClient.put(
+            `/user/series/${mediaId.value}/episodes/season/${lastEp.season_number}/episode/${lastEp.episode_number}`,
+            { watched: true }
+          );
           episodeProgressVersion.value += 1;
-        } catch {
-          // Ignore storage error
+        } catch (err) {
+          console.error('Erreur sauvegarde épisode vu:', err);
         }
       }
 

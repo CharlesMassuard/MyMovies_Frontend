@@ -19,7 +19,7 @@ const activeLogo = computed(() =>
     v-if="$route.path !== '/login' && $route.path !== '/register' && !$route.meta.hideFooter"
     class="modern-footer mt-12"
   >
-    <v-container class="footer-container py-10">
+    <v-container fluid class="footer-container py-10 px-4 px-md-8">
       <v-row class="ga-y-8" align="start">
         <!-- Brand & Tagline -->
         <v-col cols="12" md="5">
@@ -112,7 +112,7 @@ const activeLogo = computed(() =>
 }
 
 .footer-container {
-  max-width: 1360px;
+  width: 100%;
 }
 
 .footer-logo {
