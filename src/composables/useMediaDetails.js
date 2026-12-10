@@ -38,6 +38,19 @@ export function useMediaDetails(mediaType, mediaId) {
   const textWatchedWithDate = ref('');
   const watchedDateIso = ref(null);
   const addedDateIso = ref(null);
+  const watchHistoryEntries = ref([]);
+
+  const watchCount = computed(() => watchHistoryEntries.value.length);
+
+  const averageRating = computed(() => {
+    const rated = watchHistoryEntries.value
+      .map(h => Number(h.rating))
+      .filter(r => !Number.isNaN(r) && r > 0);
+    if (watchHistoryEntries.value.length > 1 && rated.length > 1) {
+      return Number((rated.reduce((sum, r) => sum + r, 0) / rated.length).toFixed(1));
+    }
+    return 0;
+  });
 
   // Series season state
   const selectedSeasonInfo = ref(null);
@@ -381,15 +394,20 @@ export function useMediaDetails(mediaType, mediaId) {
 
         try {
           const historyResponse = await apiClient.get(`/${userApiSegment.value}/history/${mediaId.value}`);
-          const count = historyResponse.data.length;
+          const list = Array.isArray(historyResponse.data) ? historyResponse.data : [];
+          watchHistoryEntries.value = list;
+          const count = list.length;
           if (count > 1) {
             baseText += ` (${count} ${t('media.watchings', count)})`;
           }
         } catch (e) {
+          watchHistoryEntries.value = [];
           console.error('Erreur récupération historique', e);
         }
 
         textWatchedWithDate.value = baseText;
+      } else {
+        watchHistoryEntries.value = [];
       }
     } catch (error) {
       handleAuthError(error);
@@ -491,6 +509,7 @@ export function useMediaDetails(mediaType, mediaId) {
       dialogConfirmation.value = false;
       userComment.value = '';
       userRating.value = 0;
+      watchHistoryEntries.value = [];
     } catch (error) {
       handleAuthError(error);
     }
@@ -572,6 +591,7 @@ export function useMediaDetails(mediaType, mediaId) {
     watchedDateIso.value = null;
     userRating.value = 0;
     userComment.value = '';
+    watchHistoryEntries.value = [];
     selectedSeasonInfo.value = null;
     activeSeasonNumber.value = null;
     textWatchedWithDate.value = isMovie.value ? t('common.watched') : t('media.finishedLongAgo');
@@ -617,6 +637,8 @@ export function useMediaDetails(mediaType, mediaId) {
     historyTab,
     userRating,
     userComment,
+    watchCount,
+    averageRating,
     statusUserMedia,
     selectedSeasonInfo,
     loadingSeason,

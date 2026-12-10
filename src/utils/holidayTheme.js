@@ -13,6 +13,18 @@ export const isInHolidaySeason = (date = new Date()) => {
   return (month === 11 && day >= 1) || (month === 0 && day <= 10);
 };
 
+/**
+ * Returns the year represented by the annual recap:
+ * - Dec 1..31 -> current year (e.g. Dec 2026 -> 2026)
+ * - Jan 1..10 -> previous year that just ended (e.g. Jan 5 2027 -> 2026)
+ * - Rest of year -> current year
+ */
+export const getAnnualRecapYear = (date = new Date()) => {
+  const month = date.getMonth();
+  const day = date.getDate();
+  return month === 0 && day <= 10 ? date.getFullYear() - 1 : date.getFullYear();
+};
+
 // Optional global override via VITE_HOLIDAY_THEME=off|on|auto
 const envOverride = (import.meta.env.VITE_HOLIDAY_THEME || 'auto').toLowerCase();
 

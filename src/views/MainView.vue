@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
@@ -7,7 +7,9 @@ import { useNotificationStore } from '../stores/notifications';
 import apiClient from '../api/client';
 import noPoster from '../assets/noPosterAvailable.webp';
 import AuthDialog from '../components/AuthDialog.vue';
-import { isHolidayActive } from '../utils/holidayTheme';
+import { isHolidayActive, isInHolidaySeason, getAnnualRecapYear } from '../utils/holidayTheme';
+
+const ShareCardDialog = defineAsyncComponent(() => import('../components/ShareCardDialog.vue'));
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -15,6 +17,55 @@ const notifStore = useNotificationStore();
 const { t, locale } = useI18n();
 
 const mediaType = ref('all');
+
+// Annual Recap Banner (auto-shown strictly Dec 1 – Jan 10 every year)
+const annualRecapYear = getAnnualRecapYear();
+const RECAP_DISMISS_KEY = `mymovies-recap-banner-dismissed-${annualRecapYear}`;
+const readRecapDismissed = () => {
+  try {
+    return localStorage.getItem(RECAP_DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const recapBannerDismissed = ref(readRecapDismissed());
+const showAnnualRecapBanner = computed(() => isInHolidaySeason() && !recapBannerDismissed.value);
+
+const dialogShareRecap = ref(false);
+const shareRecapMounted = ref(false);
+const loadingRecapStats = ref(false);
+const rawUserMovies = ref([]);
+const rawUserSeries = ref([]);
+const userLibraryLoaded = ref(false);
+
+const recapStatsData = computed(() => ({
+  pseudo: authStore.user?.pseudo || '',
+  userMovies: rawUserMovies.value,
+  userSeries: rawUserSeries.value
+}));
+
+const openAnnualRecap = async () => {
+  if (!authStore.isAuthenticated) {
+    router.push({ path: '/login', query: { redirect: '/profil?share=year' } });
+    return;
+  }
+  if (!userLibraryLoaded.value) {
+    loadingRecapStats.value = true;
+    await fetchUserLibrary();
+    loadingRecapStats.value = false;
+  }
+  shareRecapMounted.value = true;
+  dialogShareRecap.value = true;
+};
+
+const dismissRecapBanner = () => {
+  recapBannerDismissed.value = true;
+  try {
+    localStorage.setItem(RECAP_DISMISS_KEY, '1');
+  } catch {
+    // Ignore storage errors
+  }
+};
 const loadingSpotlight = ref(true);
 const loadingCarousels = ref(true);
 const activeSpotlightIdx = ref(0);
@@ -362,8 +413,11 @@ const fetchUserLibrary = async () => {
       apiClient.get('/user/series'),
       apiClient.get('/user/series/new-episodes').catch(() => ({ data: [] }))
     ]);
-    const m = moviesRes.data.map(i => ({ id: i.movie.id, type: 'movie', status: i.status, data: i.movie, rating: i.rating }));
-    const s = seriesRes.data.map(i => ({ id: i.serie.id, type: 'serie', status: i.status, data: i.serie, rating: i.rating }));
+    rawUserMovies.value = moviesRes.data || [];
+    rawUserSeries.value = seriesRes.data || [];
+    userLibraryLoaded.value = true;
+    const m = rawUserMovies.value.map(i => ({ id: i.movie.id, type: 'movie', status: i.status, data: i.movie, rating: i.rating }));
+    const s = rawUserSeries.value.map(i => ({ id: i.serie.id, type: 'serie', status: i.status, data: i.serie, rating: i.rating }));
     userLibrary.value = [...m, ...s];
 
     const epMap = {};
@@ -637,6 +691,58 @@ onUnmounted(() => clearInterval(spotlightTimer));
         ></button>
       </div>
     </section>
+
+    <!-- Annual Recap Promo Banner (Auto: Dec 1 – Jan 10 every year) -->
+    <div v-if="showAnnualRecapBanner" class="px-4 px-md-8 mt-5 mb-5">
+      <div
+        class="annual-recap-banner"
+        :class="{ 'annual-recap-banner-holiday': isHolidayActive }"
+        role="button"
+        tabindex="0"
+        @click="openAnnualRecap"
+        @keydown.enter.prevent="openAnnualRecap"
+      >
+        <span class="recap-border-runner recap-runner-warm" aria-hidden="true"></span>
+        <span class="recap-border-runner recap-runner-festive" aria-hidden="true"></span>
+
+        <div class="recap-banner-inner">
+          <div class="recap-banner-left">
+            <div class="recap-banner-icon" aria-hidden="true">
+              <i class="mdi mdi-star-four-points"></i>
+            </div>
+            <div class="recap-banner-copy">
+              <div class="recap-banner-title-row">
+                <span class="recap-year-pill">{{ $t('share.recapLabel') }} {{ annualRecapYear }}</span>
+                <span class="recap-banner-text">
+                  {{ $t('home.annualRecapBanner', { year: annualRecapYear }) }}
+                </span>
+              </div>
+              <p class="recap-banner-subtitle mb-0">
+                {{ $t('home.annualRecapSubtitle') }}
+              </p>
+            </div>
+          </div>
+
+          <div class="recap-banner-actions">
+            <span class="recap-banner-cta">
+              <i v-if="loadingRecapStats" class="mdi mdi-loading mdi-spin" aria-hidden="true"></i>
+              <template v-else>
+                <span>{{ $t('home.annualRecapAction') }}</span>
+                <i class="mdi mdi-arrow-right" aria-hidden="true"></i>
+              </template>
+            </span>
+            <button
+              type="button"
+              class="recap-banner-close"
+              :aria-label="$t('common.close')"
+              @click.stop="dismissRecapBanner"
+            >
+              <i class="mdi mdi-close" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Filter Toggle (always rendered at fixed slot to avoid CLS when carousels load) -->
     <div class="d-flex justify-end px-4 px-md-8 mb-6 toggle-container">
@@ -1140,6 +1246,14 @@ onUnmounted(() => clearInterval(spotlightTimer));
   </div>
 
   <AuthDialog v-model="dialogAuth" :message="authMessage" />
+
+  <ShareCardDialog
+    v-if="shareRecapMounted"
+    v-model="dialogShareRecap"
+    mode="stats"
+    initial-period="year"
+    :stats-data="recapStatsData"
+  />
 </template>
 
 <style scoped>
@@ -1482,6 +1596,319 @@ onUnmounted(() => clearInterval(spotlightTimer));
 .hero-dot-active {
   width: 24px;
   background: #8C52FF;
+}
+
+/* Annual Recap Banner (Dec 1 – Jan 10) */
+@keyframes recap-border-trace {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+.annual-recap-banner {
+  position: relative;
+  padding: 1.5px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(251, 191, 36, 0.18);
+  cursor: pointer;
+  transition: background-color 0.22s ease;
+}
+
+.annual-recap-banner:hover {
+  background: rgba(251, 191, 36, 0.34);
+}
+
+:root[data-theme='light'] .annual-recap-banner {
+  background: rgba(185, 28, 28, 0.16);
+}
+
+:root[data-theme='light'] .annual-recap-banner:hover {
+  background: rgba(185, 28, 28, 0.32);
+}
+
+.recap-border-runner {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 130px;
+  height: 16px;
+  border-radius: 999px;
+  filter: blur(5px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.58;
+  transition: opacity 0.25s ease;
+}
+
+@supports (offset-path: inset(0 round 18px)) {
+  .recap-border-runner {
+    display: block;
+    offset-path: inset(0 round 18px);
+    offset-rotate: auto;
+    animation: recap-border-trace 11s linear infinite;
+    will-change: offset-distance;
+  }
+}
+
+.recap-runner-warm {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(217, 119, 6, 0.45) 25%,
+    rgba(251, 191, 36, 0.8) 58%,
+    rgba(254, 243, 199, 0.85) 82%,
+    transparent 100%
+  );
+}
+
+.recap-runner-festive {
+  animation-delay: -5.5s;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(217, 119, 6, 0.4) 25%,
+    rgba(245, 158, 11, 0.72) 58%,
+    rgba(253, 230, 138, 0.8) 82%,
+    transparent 100%
+  );
+}
+
+.annual-recap-banner:hover .recap-border-runner {
+  animation-play-state: paused;
+  opacity: 0.25;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recap-border-runner {
+    display: none;
+  }
+}
+
+.recap-banner-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  padding: 15px 21px;
+  border-radius: 16.5px;
+  background: linear-gradient(135deg, #1d172e 0%, #1f1626 52%, #151722 100%);
+  transition: background 0.2s ease;
+}
+
+:root[data-theme='light'] .recap-banner-inner {
+  background: linear-gradient(135deg, #f5f0ff 0%, #fdf2f8 58%, #ffffff 100%);
+}
+
+.annual-recap-banner-holiday .recap-banner-inner {
+  background: linear-gradient(135deg, #281319 0%, #201218 48%, #121a26 100%);
+}
+
+:root[data-theme='light'] .annual-recap-banner-holiday .recap-banner-inner {
+  background: linear-gradient(135deg, #fef2f2 0%, #f0f9ff 60%, #ffffff 100%);
+}
+
+.recap-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.recap-banner-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #8C52FF, #C2185B);
+  color: #ffffff;
+  font-size: 22px;
+}
+
+.annual-recap-banner-holiday .recap-banner-icon {
+  background: linear-gradient(135deg, #dc2626, #991b1b);
+  color: #e0f2fe;
+}
+
+.recap-banner-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.recap-banner-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recap-year-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(140, 82, 255, 0.24);
+  border: 1px solid rgba(196, 167, 255, 0.36);
+  color: #ede9fe;
+}
+
+:root[data-theme='light'] .recap-year-pill {
+  background: rgba(112, 48, 240, 0.12);
+  border-color: rgba(112, 48, 240, 0.26);
+  color: #6d28d9;
+}
+
+.annual-recap-banner-holiday .recap-year-pill {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(125, 211, 252, 0.38);
+  color: #e0f2fe;
+}
+
+:root[data-theme='light'] .annual-recap-banner-holiday .recap-year-pill {
+  background: rgba(185, 28, 28, 0.12);
+  border-color: rgba(185, 28, 28, 0.26);
+  color: #991b1b;
+}
+
+.recap-banner-text {
+  font-size: 1.02rem;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.recap-banner-subtitle {
+  font-size: 0.82rem;
+  opacity: 0.76;
+  line-height: 1.35;
+}
+
+.recap-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.recap-banner-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  background: rgba(140, 82, 255, 0.14);
+  border: 1px solid rgba(196, 167, 255, 0.38);
+  color: #ede9fe;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.recap-banner-cta .mdi-arrow-right {
+  font-size: 14px;
+  transition: transform 0.18s ease;
+}
+
+.annual-recap-banner:hover .recap-banner-cta {
+  background: rgba(140, 82, 255, 0.24);
+  border-color: rgba(216, 194, 255, 0.6);
+}
+
+.annual-recap-banner:hover .recap-banner-cta .mdi-arrow-right {
+  transform: translateX(2px);
+}
+
+:root[data-theme='light'] .recap-banner-cta {
+  background: rgba(112, 48, 240, 0.08);
+  border-color: rgba(112, 48, 240, 0.26);
+  color: #6d28d9;
+}
+
+:root[data-theme='light'] .annual-recap-banner:hover .recap-banner-cta {
+  background: rgba(112, 48, 240, 0.15);
+  border-color: rgba(112, 48, 240, 0.44);
+}
+
+.annual-recap-banner-holiday .recap-banner-cta {
+  background: rgba(220, 38, 38, 0.15);
+  border-color: rgba(251, 191, 36, 0.36);
+  color: #fef3c7;
+}
+
+.annual-recap-banner-holiday:hover .recap-banner-cta {
+  background: rgba(220, 38, 38, 0.25);
+  border-color: rgba(251, 191, 36, 0.58);
+}
+
+:root[data-theme='light'] .annual-recap-banner-holiday .recap-banner-cta {
+  background: rgba(185, 28, 28, 0.08);
+  border-color: rgba(185, 28, 28, 0.28);
+  color: #991b1b;
+}
+
+:root[data-theme='light'] .annual-recap-banner-holiday:hover .recap-banner-cta {
+  background: rgba(185, 28, 28, 0.14);
+  border-color: rgba(185, 28, 28, 0.46);
+}
+
+.recap-banner-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.recap-banner-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme='light'] .recap-banner-close:hover {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+@media (max-width: 600px) {
+  .recap-border-runner {
+    width: 120px;
+  }
+  .recap-banner-inner {
+    padding: 13px 15px;
+  }
+  .recap-banner-text {
+    font-size: 0.94rem;
+  }
+  .recap-banner-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
 }
 
 /* Filter Toggle */

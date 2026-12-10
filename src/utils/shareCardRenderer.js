@@ -2,6 +2,7 @@ import apiClient from '../api/client';
 import logoWhiteSrc from '../assets/logoMyMoviesTxtWhite.webp';
 
 const FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const RENDER_SCALE = 1.5; // High-DPI export: 1620x2880 (Story) & 1620x2025 (Post) for razor-sharp social sharing
 
 const imageCache = new Map();
 
@@ -107,9 +108,7 @@ async function loadLogo() {
   }
 }
 
-async function loadTmdbImage(path, size = 'w500') {
-  if (!path) return null;
-  const normalized = path.startsWith('/') ? path : `/${path}`;
+async function loadTmdbImageOnce(normalized, size) {
   const key = `${size}:${normalized}`;
   if (imageCache.has(key)) return imageCache.get(key);
 
@@ -141,6 +140,14 @@ async function loadTmdbImage(path, size = 'w500') {
   } catch {
     return null;
   }
+}
+
+async function loadTmdbImage(path, size = 'w780', fallbackSize = null) {
+  if (!path) return null;
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  const img = await loadTmdbImageOnce(normalized, size);
+  if (img || !fallbackSize || fallbackSize === size) return img;
+  return loadTmdbImageOnce(normalized, fallbackSize);
 }
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -296,6 +303,32 @@ function drawAuthorPill(ctx, cx, y, labelText, pseudo, palette) {
   ctx.fillText(safeLabel, acx + avatarR + gap, acy + 1);
   ctx.restore();
   return height;
+}
+
+function formatRatingScore(val, locale = 'fr') {
+  const num = Number(val);
+  if (!num || Number.isNaN(num)) return '0';
+  const rounded = Math.round(num * 10) / 10;
+  if (Number.isInteger(rounded)) return String(rounded);
+  return locale === 'en' ? rounded.toFixed(1) : rounded.toFixed(1).replace('.', ',');
+}
+
+function drawStarWithFill(ctx, cx, cy, outerR, innerR, fillFraction, fillColor, emptyColor) {
+  if (fillFraction >= 0.98) {
+    drawStar(ctx, cx, cy, outerR, innerR, fillColor);
+    return;
+  }
+  if (fillFraction <= 0.02) {
+    drawStar(ctx, cx, cy, outerR, innerR, emptyColor);
+    return;
+  }
+  drawStar(ctx, cx, cy, outerR, innerR, emptyColor);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cx - outerR - 1, cy - outerR - 1, (outerR * 2 + 2) * fillFraction, outerR * 2 + 2);
+  ctx.clip();
+  drawStar(ctx, cx, cy, outerR, innerR, fillColor);
+  ctx.restore();
 }
 
 function drawStar(ctx, cx, cy, outerR, innerR, fillStyle, strokeStyle = null) {
@@ -590,9 +623,10 @@ function drawBarChartCard(ctx, x, y, w, h, title, items, palette, variant = 'rat
  */
 export async function renderStatsShareCard(options) {
   const {
-    format = 'story', // 'story' (1080x1920) | 'post' (1080x1350)
+    format = 'story', // 'story' (1080x1920 logical -> 1620x2880 px) | 'post' (1080x1350 -> 1620x2025 px)
     theme = 'mymovies', // 'mymovies' | 'holiday'
     period = 'all', // 'all' | 'year' | 'month'
+    locale = 'fr',
     pseudo = '',
     periodLabel = '',
     headline = '',
@@ -624,16 +658,19 @@ export async function renderStatsShareCard(options) {
   const palette = PALETTES[theme] || PALETTES.mymovies;
 
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = Math.round(w * RENDER_SCALE);
+  canvas.height = Math.round(h * RENDER_SCALE);
   const ctx = canvas.getContext('2d');
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
-  // Preload logo + up to 3 top posters + optional top artist portrait in parallel
+  // Preload logo + up to 3 high-res top posters + high-res top artist portrait in parallel
   const worksToShow = topWorks.slice(0, 3);
   const [logoImg, artistImg, ...posterImgs] = await Promise.all([
     loadLogo(),
-    hasTopArtist && topArtist.profilePath ? loadTmdbImage(topArtist.profilePath, 'w185') : Promise.resolve(null),
-    ...worksToShow.map(item => loadTmdbImage(item.posterPath, 'w342'))
+    hasTopArtist && topArtist.profilePath ? loadTmdbImage(topArtist.profilePath, 'h632', 'w500') : Promise.resolve(null),
+    ...worksToShow.map(item => loadTmdbImage(item.posterPath, 'w780', 'w500'))
   ]);
 
   drawBackground(ctx, w, h, theme, null);
@@ -850,7 +887,8 @@ export async function renderStatsShareCard(options) {
 
       if (work.rating > 0) {
         const pillH = compactPost ? 30 : 36;
-        drawPill(ctx, `★ ${work.rating}/10`, px + 10, shelfY + posterH - pillH - 10, {
+        const formattedWorkScore = formatRatingScore(work.rating, locale);
+        drawPill(ctx, `★ ${formattedWorkScore}/10`, px + 10, shelfY + posterH - pillH - 10, {
           font: `800 ${compactPost ? 16 : 19}px ${FONT_STACK}`,
           paddingX: compactPost ? 12 : 14,
           height: pillH,
@@ -1010,8 +1048,9 @@ export async function renderStatsShareCard(options) {
  */
 export async function renderMediaShareCard(options) {
   const {
-    format = 'story', // 'story' (1080x1920) | 'post' (1080x1350)
+    format = 'story', // 'story' (1080x1920 logical -> 1620x2880 px) | 'post' (1080x1350 -> 1620x2025 px)
     theme = 'backdrop', // 'backdrop' | 'mymovies' | 'holiday'
+    locale = 'fr',
     title = '',
     mediaBadge = 'FILM',
     metaLine = '',
@@ -1020,6 +1059,7 @@ export async function renderMediaShareCard(options) {
     tmdbRating = 0,
     userPseudo = '',
     userRating = 0,
+    averageSubtitle = '',
     userStatusLabel = '',
     userComment = '',
     watchedLabel = '',
@@ -1036,14 +1076,18 @@ export async function renderMediaShareCard(options) {
   const palette = PALETTES[theme] || PALETTES.backdrop;
 
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = Math.round(w * RENDER_SCALE);
+  canvas.height = Math.round(h * RENDER_SCALE);
   const ctx = canvas.getContext('2d');
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
+  // Fetch original full-resolution poster (with w780 fallback) & w1280 backdrop for crisp social sharing
   const [logoImg, posterImg, backdropImg] = await Promise.all([
     loadLogo(),
-    loadTmdbImage(posterPath, 'w500'),
-    loadTmdbImage(backdropPath || posterPath, 'w780')
+    loadTmdbImage(posterPath, 'original', 'w780'),
+    loadTmdbImage(backdropPath || posterPath, 'w1280', 'w780')
   ]);
 
   drawBackground(ctx, w, h, theme, backdropImg);
@@ -1105,12 +1149,14 @@ export async function renderMediaShareCard(options) {
 
     const availTop = cursorY + 30;
     const availBottom = h - 142;
-    const cardH = Math.min(availBottom - availTop, effectiveComment ? 600 : 420);
+    const cardH = Math.min(availBottom - availTop, effectiveComment ? 600 : averageSubtitle ? 450 : 420);
     const cardY = availTop + Math.max(0, (availBottom - availTop - cardH) / 2);
 
     drawVerdictCard(ctx, padX, cardY, contentW, cardH, palette, {
+      locale,
       userPseudo,
       userRating,
+      averageSubtitle,
       userStatusLabel,
       tmdbRating,
       comment: effectiveComment,
@@ -1201,8 +1247,10 @@ export async function renderMediaShareCard(options) {
     const cardY = posterY + posterH + 40;
     const cardH = h - 122 - cardY;
     drawVerdictCard(ctx, padX, cardY, contentW, cardH, palette, {
+      locale,
       userPseudo,
       userRating,
+      averageSubtitle,
       userStatusLabel,
       tmdbRating,
       comment: effectiveComment,
@@ -1235,19 +1283,20 @@ function drawVerdictCard(ctx, x, y, w, h, palette, data) {
   ctx.textBaseline = 'top';
 
   const headerBadgeH = hasPseudo ? 52 : 30;
-  const scoreBlockH = hasUserRating ? (data.isCompact ? 152 : 176) : 106;
+  const avgSubH = hasUserRating && data.averageSubtitle ? (data.isCompact ? 34 : 38) : 0;
+  const scoreBlockH = hasUserRating ? (data.isCompact ? 148 : 172) + avgSubH : 106;
   let commentLines = [];
-  const commentFontSize = data.isCompact ? 26 : 29;
-  const commentLineH = commentFontSize + 13;
+  const commentFontSize = data.isCompact ? 25 : 28;
+  const commentLineH = commentFontSize + 12;
   if (hasComment) {
     ctx.font = `italic 500 ${commentFontSize}px ${FONT_STACK}`;
     commentLines = wrapText(ctx, `« ${data.comment} »`, w - 110, data.maxCommentLines);
   }
-  const commentH = commentLines.length > 0 ? commentLines.length * commentLineH + 26 : 0;
-  const dateH = data.watchedLabel ? 62 : 0;
+  const commentH = commentLines.length > 0 ? commentLines.length * commentLineH + 22 : 0;
+  const dateH = data.watchedLabel ? 60 : 0;
 
-  const totalInnerH = headerBadgeH + 22 + scoreBlockH + commentH + dateH;
-  let cy = y + Math.max(28, (h - totalInnerH) / 2);
+  const totalInnerH = headerBadgeH + 20 + scoreBlockH + commentH + dateH;
+  let cy = y + Math.max(24, (h - totalInnerH) / 2);
 
   // Clear Author Attribution Pill ("Note de Charles" with monogram avatar)
   if (hasPseudo) {
@@ -1255,7 +1304,7 @@ function drawVerdictCard(ctx, x, y, w, h, palette, data) {
       ? (data.labels.ratedBy || `Note de ${data.userPseudo}`).replace('{pseudo}', data.userPseudo).trim()
       : (data.labels.sharedBy || `Partagé par ${data.userPseudo}`).replace('{pseudo}', data.userPseudo).trim();
     drawAuthorPill(ctx, cx, cy, pillLabel, data.userPseudo, palette);
-    cy += headerBadgeH + 22;
+    cy += headerBadgeH + 20;
   } else {
     const eyebrowText = hasUserRating
       ? data.labels.myRating || 'MA NOTE'
@@ -1268,13 +1317,13 @@ function drawVerdictCard(ctx, x, y, w, h, palette, data) {
     cy += headerBadgeH + 18;
   }
 
-  // Score + Stars OR Status Pill
+  // Score + Fractional Stars + Optional Multi-Watch Average Subtitle OR Status Pill
   if (hasUserRating) {
-    const scoreStr = String(data.userRating);
-    const bigSize = data.isCompact ? 84 : 102;
+    const scoreStr = formatRatingScore(data.userRating, data.locale);
+    const bigSize = data.isCompact ? 82 : 100;
     ctx.font = `900 ${bigSize}px ${FONT_STACK}`;
     const scoreW = ctx.measureText(scoreStr).width;
-    ctx.font = `700 ${data.isCompact ? 40 : 46}px ${FONT_STACK}`;
+    ctx.font = `700 ${data.isCompact ? 38 : 46}px ${FONT_STACK}`;
     const denomW = ctx.measureText('/10').width;
     const totalScoreW = scoreW + 8 + denomW;
     const startX = cx - totalScoreW / 2;
@@ -1284,7 +1333,7 @@ function drawVerdictCard(ctx, x, y, w, h, palette, data) {
     ctx.fillStyle = '#ffffff';
     ctx.fillText(scoreStr, startX, cy);
 
-    ctx.font = `700 ${data.isCompact ? 40 : 46}px ${FONT_STACK}`;
+    ctx.font = `700 ${data.isCompact ? 38 : 46}px ${FONT_STACK}`;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
     ctx.fillText('/10', startX + scoreW + 8, cy + (data.isCompact ? 34 : 44));
 
@@ -1293,16 +1342,26 @@ function drawVerdictCard(ctx, x, y, w, h, palette, data) {
     const starStartX = cx - starsW / 2;
     const starY = cy + bigSize + (data.isCompact ? 26 : 32);
     for (let i = 1; i <= 10; i++) {
-      const filled = i <= data.userRating;
-      drawStar(
+      const fillFraction = Math.max(0, Math.min(1, data.userRating - (i - 1)));
+      drawStarWithFill(
         ctx,
         starStartX + (i - 1) * starStep,
         starY,
         16,
         7.5,
-        filled ? '#fbbf24' : 'rgba(255, 255, 255, 0.14)'
+        fillFraction,
+        '#fbbf24',
+        'rgba(255, 255, 255, 0.14)'
       );
     }
+
+    if (data.averageSubtitle) {
+      ctx.textAlign = 'center';
+      ctx.font = `700 ${data.isCompact ? 20 : 22}px ${FONT_STACK}`;
+      ctx.fillStyle = palette.accent;
+      ctx.fillText(data.averageSubtitle, cx, starY + (data.isCompact ? 26 : 30));
+    }
+
     cy += scoreBlockH;
   } else if (data.userStatusLabel) {
     drawPill(ctx, data.userStatusLabel, cx, cy + 14, {

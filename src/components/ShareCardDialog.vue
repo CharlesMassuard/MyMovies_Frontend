@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import apiClient from '../api/client';
-import { isHolidayActive, isInHolidaySeason } from '../utils/holidayTheme';
+import { isHolidayActive, isInHolidaySeason, getAnnualRecapYear } from '../utils/holidayTheme';
 import { renderStatsShareCard, renderMediaShareCard } from '../utils/shareCardRenderer';
 
 const props = defineProps({
@@ -11,6 +11,11 @@ const props = defineProps({
     type: String,
     default: 'stats',
     validator: v => ['stats', 'media'].includes(v)
+  },
+  initialPeriod: {
+    type: String,
+    default: 'all',
+    validator: v => ['all', 'year', 'month'].includes(v)
   },
   statsData: { type: Object, default: () => ({}) },
   mediaData: { type: Object, default: () => ({}) }
@@ -36,7 +41,7 @@ const copiedLink = ref(false);
 const sharingNative = ref(false);
 let renderSeq = 0;
 
-const currentYear = new Date().getFullYear();
+const currentYear = getAnnualRecapYear();
 
 const canCopyImage = computed(
   () => typeof navigator !== 'undefined' && Boolean(navigator.clipboard?.write) && typeof window !== 'undefined' && Boolean(window.ClipboardItem)
@@ -112,6 +117,7 @@ const computedStatsPayload = computed(() => {
 
   const now = new Date();
   const y = now.getFullYear();
+  const recapY = currentYear;
   const m = now.getMonth();
 
   const matchesPeriod = (dateStr) => {
@@ -119,7 +125,7 @@ const computedStatsPayload = computed(() => {
     if (!dateStr) return false;
     const d = new Date(dateStr);
     if (Number.isNaN(d.getTime()) || d.getFullYear() <= 1970) return false;
-    if (period.value === 'year') return d.getFullYear() === y;
+    if (period.value === 'year') return d.getFullYear() === recapY;
     if (period.value === 'month') return d.getFullYear() === y && d.getMonth() === m;
     return true;
   };
@@ -134,7 +140,7 @@ const computedStatsPayload = computed(() => {
   const trackYearMonth = (dateStr) => {
     if (!dateStr) return;
     const d = new Date(dateStr);
-    if (Number.isNaN(d.getTime()) || d.getFullYear() !== y) return;
+    if (Number.isNaN(d.getTime()) || d.getFullYear() !== recapY) return;
     yearMonthCounts[d.getMonth()] += 1;
   };
 
@@ -159,10 +165,16 @@ const computedStatsPayload = computed(() => {
       });
       if (matched && item.movie?.id) {
         periodMovieIds.add(item.movie.id);
+        const ratedEntries = [item.rating, ...(item.watchHistories || []).map(h => h.rating)]
+          .map(Number)
+          .filter(r => !Number.isNaN(r) && r > 0);
+        const workRating = ratedEntries.length > 1
+          ? Number((ratedEntries.reduce((s, r) => s + r, 0) / ratedEntries.length).toFixed(1))
+          : Number(item.rating) || 0;
         periodWorks.push({
           title: item.movie.title || '',
           posterPath: item.movie.posterUrl || '',
-          rating: item.rating || 0,
+          rating: workRating,
           date: item.dateViewed || ''
         });
       }
@@ -189,10 +201,16 @@ const computedStatsPayload = computed(() => {
       });
       if (matched && item.serie?.id) {
         periodSerieIds.add(item.serie.id);
+        const ratedEntries = [item.rating, ...(item.watchHistories || []).map(h => h.rating)]
+          .map(Number)
+          .filter(r => !Number.isNaN(r) && r > 0);
+        const workRating = ratedEntries.length > 1
+          ? Number((ratedEntries.reduce((s, r) => s + r, 0) / ratedEntries.length).toFixed(1))
+          : Number(item.rating) || 0;
         periodWorks.push({
           title: item.serie.title || '',
           posterPath: item.serie.posterUrl || '',
-          rating: item.rating || 0,
+          rating: workRating,
           date: item.dateViewed || ''
         });
       }
@@ -248,7 +266,7 @@ const computedStatsPayload = computed(() => {
   const monthName = now.toLocaleDateString(locale.value, { month: 'long', year: 'numeric' });
   const periodLabel =
     period.value === 'year'
-      ? `${t('share.recapLabel')} ${y}`
+      ? `${t('share.recapLabel')} ${recapY}`
       : period.value === 'month'
       ? monthName.charAt(0).toUpperCase() + monthName.slice(1)
       : t('share.periodAllBadge');
@@ -304,6 +322,7 @@ const renderCard = async () => {
     if (props.mode === 'stats') {
       result = await renderStatsShareCard({
         ...computedStatsPayload.value,
+        locale: locale.value,
         format: format.value,
         theme: cardTheme.value
       });
@@ -311,9 +330,11 @@ const renderCard = async () => {
       const m = props.mediaData || {};
       const badgeBase = m.mediaType === 'serie' ? t('common.series') : t('common.movie');
       const mediaBadge = m.year ? `${badgeBase} · ${m.year}` : badgeBase;
+      const isAvg = Boolean(m.isAverageRating) && Number(m.watchCount) > 1;
       result = await renderMediaShareCard({
         format: format.value,
         theme: cardTheme.value,
+        locale: locale.value,
         title: m.title || '',
         mediaBadge,
         metaLine: m.metaLine || '',
@@ -322,6 +343,7 @@ const renderCard = async () => {
         tmdbRating: Number(m.tmdbRating) || 0,
         userPseudo: m.userPseudo || '',
         userRating: Number(m.userRating) || 0,
+        averageSubtitle: isAvg ? t('share.averageAcrossWatches', { count: m.watchCount }) : '',
         userStatusLabel: statusLabelMap.value[m.userStatus] || '',
         userComment: m.userComment || '',
         watchedLabel: m.watchedLabel || '',
@@ -433,6 +455,7 @@ watch(
     if (open) {
       copiedImage.value = false;
       copiedLink.value = false;
+      period.value = props.initialPeriod || 'all';
       cardTheme.value =
         props.mode === 'media'
           ? 'backdrop'
@@ -444,7 +467,8 @@ watch(
       renderCard();
       fetchTopArtists();
     }
-  }
+  },
+  { immediate: true }
 );
 
 watch([format, period, cardTheme, includeComment, includeDate], () => {

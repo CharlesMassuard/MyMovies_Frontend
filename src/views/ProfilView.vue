@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import apiClient from '../api/client';
 import { getApiErrorMessage } from '../utils/apiError';
@@ -10,9 +11,11 @@ import SantaHat from '../components/SantaHat.vue';
 import ShareCardDialog from '../components/ShareCardDialog.vue';
 import { isHolidayActive } from '../utils/holidayTheme';
 
+const route = useRoute();
 const authStore = useAuthStore();
 const { t, locale } = useI18n();
 const dialogShareStats = ref(false);
+const shareInitialPeriod = ref('all');
 
 // Detailed User Stats
 const statsLoading = ref(true);
@@ -246,7 +249,18 @@ const shareStatsData = computed(() => ({
   favoriteArtistsCount: favoritePeople.value.length
 }));
 
-onMounted(fetchStats);
+const openShareStats = (period = 'all') => {
+  shareInitialPeriod.value = period;
+  dialogShareStats.value = true;
+};
+
+onMounted(async () => {
+  await fetchStats();
+  if (route.query.share === 'year') {
+    openShareStats('year');
+    router.replace({ path: '/profil' });
+  }
+});
 
 const formatDate = (dateString) => {
   if (!dateString) return '—';
@@ -484,7 +498,7 @@ const closeDialogs = () => {
         size="small"
         prepend-icon="mdi-share-variant-outline"
         class="text-none font-weight-semibold px-4"
-        @click="dialogShareStats = true"
+        @click="openShareStats('all')"
       >
         {{ $t('share.shareMyStats') }}
       </v-btn>
@@ -953,6 +967,7 @@ const closeDialogs = () => {
   <ShareCardDialog
     v-model="dialogShareStats"
     mode="stats"
+    :initial-period="shareInitialPeriod"
     :stats-data="shareStatsData"
   />
 
