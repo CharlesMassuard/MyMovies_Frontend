@@ -388,7 +388,8 @@ body {
 :root[data-holiday='true'] .auth-mode-tab-active,
 :root[data-holiday='true'] .seg-opt-active,
 :root[data-holiday='true'] .top-tab-active,
-:root[data-holiday='true'] .source-btn-active {
+:root[data-holiday='true'] .source-btn-active,
+:root[data-holiday='true'] .library-nav-pill-active {
   background: #b91c1c !important;
   color: #ffffff !important;
   box-shadow: 0 4px 12px rgba(185, 28, 28, 0.38) !important;

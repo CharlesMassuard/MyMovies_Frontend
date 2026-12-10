@@ -3,14 +3,14 @@ import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import apiClient from '../api/client';
 import { isHolidayActive, isInHolidaySeason, getAnnualRecapYear } from '../utils/holidayTheme';
-import { renderStatsShareCard, renderMediaShareCard } from '../utils/shareCardRenderer';
+import { renderStatsShareCard, renderMediaShareCard, renderTopTenShareCard } from '../utils/shareCardRenderer';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   mode: {
     type: String,
     default: 'stats',
-    validator: v => ['stats', 'media'].includes(v)
+    validator: v => ['stats', 'media', 'top10'].includes(v)
   },
   initialPeriod: {
     type: String,
@@ -18,7 +18,8 @@ const props = defineProps({
     validator: v => ['all', 'year', 'month'].includes(v)
   },
   statsData: { type: Object, default: () => ({}) },
-  mediaData: { type: Object, default: () => ({}) }
+  mediaData: { type: Object, default: () => ({}) },
+  topData: { type: Object, default: () => ({}) }
 });
 
 const emit = defineEmits(['update:modelValue']);
@@ -26,6 +27,7 @@ const { t, locale } = useI18n();
 
 const format = ref('story'); // 'story' | 'post'
 const period = ref('all'); // 'all' | 'year' | 'month'
+const topCategory = ref('GLOBAL'); // 'GLOBAL' | 'MOVIE' | 'SERIE'
 const cardTheme = ref('mymovies');
 const includeComment = ref(true);
 const includeDate = ref(true);
@@ -402,6 +404,55 @@ const toggleWorkSelection = (key) => {
   if (props.modelValue) renderCard();
 };
 
+const topCategoryOptions = computed(() => {
+  const tops = props.topData?.tops || {};
+  return [
+    { id: 'GLOBAL', label: t('topTen.global'), count: (tops.global || []).length },
+    { id: 'MOVIE', label: t('topTen.movies'), count: (tops.movie || []).length },
+    { id: 'SERIE', label: t('topTen.series'), count: (tops.serie || []).length }
+  ];
+});
+
+const computedTopPayload = computed(() => {
+  const pseudo = props.topData?.pseudo || '';
+  const tops = props.topData?.tops || {};
+  const key = topCategory.value === 'MOVIE' ? 'movie' : topCategory.value === 'SERIE' ? 'serie' : 'global';
+  const items = tops[key] || [];
+
+  const categoryBadge =
+    topCategory.value === 'MOVIE'
+      ? `TOP 10 ${t('topTen.movies').toUpperCase()}`
+      : topCategory.value === 'SERIE'
+      ? `TOP 10 ${t('topTen.series').toUpperCase()}`
+      : `TOP 10 ${t('topTen.global').toUpperCase()}`;
+
+  const headline =
+    topCategory.value === 'MOVIE'
+      ? t('share.topHeadlineMoviesUser')
+      : topCategory.value === 'SERIE'
+      ? t('share.topHeadlineSeriesUser')
+      : t('share.topHeadlineGlobalUser');
+
+  return {
+    pseudo,
+    categoryBadge,
+    headline,
+    items,
+    showTypeLabels: topCategory.value === 'GLOBAL',
+    labels: {
+      movie: t('common.movie'),
+      series: t('common.series'),
+      footerTagline: t('share.footerTagline')
+    }
+  };
+});
+
+const modalTitle = computed(() => {
+  if (props.mode === 'top10') return t('share.topModalTitle');
+  if (props.mode === 'stats') return t('share.statsModalTitle');
+  return t('share.mediaModalTitle');
+});
+
 const statusLabelMap = computed(() => ({
   WATCHED: t('common.watched'),
   WATCHING: t('common.watching'),
@@ -418,6 +469,13 @@ const renderCard = async () => {
     if (props.mode === 'stats') {
       result = await renderStatsShareCard({
         ...computedStatsPayload.value,
+        locale: locale.value,
+        format: format.value,
+        theme: cardTheme.value
+      });
+    } else if (props.mode === 'top10') {
+      result = await renderTopTenShareCard({
+        ...computedTopPayload.value,
         locale: locale.value,
         format: format.value,
         theme: cardTheme.value
@@ -479,6 +537,11 @@ const getFileName = () => {
     const periodSlug = period.value === 'year' ? String(currentYear) : period.value;
     return `mymovies-${pseudoSlug}-${periodSlug}-${format.value}.png`;
   }
+  if (props.mode === 'top10') {
+    const pseudoSlug = slugify(props.topData?.pseudo || 'top10');
+    const catSlug = topCategory.value.toLowerCase();
+    return `mymovies-top10-${catSlug}-${pseudoSlug}-${format.value}.png`;
+  }
   const titleSlug = slugify(props.mediaData?.title || 'media');
   return `mymovies-${titleSlug}-${format.value}.png`;
 };
@@ -514,6 +577,8 @@ const nativeShare = async () => {
     const shareTitle =
       props.mode === 'stats'
         ? computedStatsPayload.value.headline
+        : props.mode === 'top10'
+        ? computedTopPayload.value.headline
         : `${props.mediaData?.title || 'MyMovies'} — MyMovies`;
     const payload = {
       files: [file],
@@ -552,6 +617,7 @@ watch(
       copiedImage.value = false;
       copiedLink.value = false;
       period.value = props.initialPeriod || 'all';
+      topCategory.value = props.topData?.initialCategory || 'GLOBAL';
       cardTheme.value =
         props.mode === 'media'
           ? 'backdrop'
@@ -568,7 +634,7 @@ watch(
   { immediate: true }
 );
 
-watch([format, period, cardTheme, includeComment, includeDate], () => {
+watch([format, period, topCategory, cardTheme, includeComment, includeDate], () => {
   if (props.modelValue) renderCard();
 });
 </script>
@@ -588,7 +654,7 @@ watch([format, period, cardTheme, includeComment, includeDate], () => {
             <v-icon size="20">mdi-image-filter-hdr</v-icon>
           </div>
           <h2 class="text-subtitle-1 font-weight-bold mb-0">
-            {{ mode === 'stats' ? $t('share.statsModalTitle') : $t('share.mediaModalTitle') }}
+            {{ modalTitle }}
           </h2>
         </div>
         <v-btn icon="mdi-close" variant="text" size="small" :aria-label="$t('common.close')" @click="emit('update:modelValue', false)" />
@@ -639,6 +705,24 @@ watch([format, period, cardTheme, includeComment, includeDate], () => {
                 >
                   <v-icon size="16" class="mr-1">mdi-crop-portrait</v-icon>
                   <span>Post / DM (4:5)</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Top 10 Category Picker (Top10 Mode Only) -->
+            <div v-if="mode === 'top10'">
+              <div class="control-label mb-2">{{ $t('share.topCategoryLabel') }}</div>
+              <div class="segmented-options segmented-3">
+                <button
+                  v-for="opt in topCategoryOptions"
+                  :key="opt.id"
+                  type="button"
+                  class="seg-opt-btn"
+                  :class="{ 'seg-opt-active': topCategory === opt.id, 'seg-opt-disabled': opt.count === 0 }"
+                  :disabled="opt.count === 0"
+                  @click="topCategory = opt.id"
+                >
+                  {{ opt.label }}
                 </button>
               </div>
             </div>
@@ -929,6 +1013,11 @@ watch([format, period, cardTheme, includeComment, includeDate], () => {
   background: #8C52FF;
   color: #ffffff;
   opacity: 1;
+}
+
+.seg-opt-disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .theme-chips {

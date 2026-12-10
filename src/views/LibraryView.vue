@@ -289,27 +289,53 @@
         </span>
       </div>
 
-      <v-btn-toggle
-        v-model="currentType"
-        color="#8C52FF"
-        mandatory
-        rounded="xl"
-        variant="outlined"
-        density="compact"
-        class="w-100 w-md-auto d-flex library-type-toggle"
-      >
-        <v-btn value="all" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">{{ $t('library.all') }}</v-btn>
-        <v-btn value="movie" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">{{ $t('library.movies') }}</v-btn>
-        <v-btn value="serie" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">{{ $t('library.series') }}</v-btn>
-        <v-btn value="top10" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">
-          <v-icon start size="15">mdi-trophy-outline</v-icon>
-          Top 10
-        </v-btn>
-        <v-btn value="people" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">
-          <v-icon start size="15">mdi-heart-outline</v-icon>
-          {{ $t('library.artists') }}
-        </v-btn>
-      </v-btn-toggle>
+      <nav class="library-nav-pills" :aria-label="$t('library.title')">
+        <button
+          type="button"
+          class="library-nav-pill"
+          :class="{ 'library-nav-pill-active': currentType === 'all' }"
+          @click="currentType = 'all'"
+        >
+          <v-icon size="16">mdi-view-grid-outline</v-icon>
+          <span>{{ $t('library.all') }}</span>
+        </button>
+        <button
+          type="button"
+          class="library-nav-pill"
+          :class="{ 'library-nav-pill-active': currentType === 'movie' }"
+          @click="currentType = 'movie'"
+        >
+          <v-icon size="16">mdi-movie-open-outline</v-icon>
+          <span>{{ $t('library.movies') }}</span>
+        </button>
+        <button
+          type="button"
+          class="library-nav-pill"
+          :class="{ 'library-nav-pill-active': currentType === 'serie' }"
+          @click="currentType = 'serie'"
+        >
+          <v-icon size="16">mdi-television-classic</v-icon>
+          <span>{{ $t('library.series') }}</span>
+        </button>
+        <button
+          type="button"
+          class="library-nav-pill"
+          :class="{ 'library-nav-pill-active': currentType === 'people' }"
+          @click="currentType = 'people'"
+        >
+          <v-icon size="16">mdi-heart-outline</v-icon>
+          <span>{{ $t('library.artists') }}</span>
+        </button>
+        <button
+          type="button"
+          class="library-nav-pill"
+          :class="{ 'library-nav-pill-active': currentType === 'top10' }"
+          @click="currentType = 'top10'"
+        >
+          <v-icon size="16">mdi-trophy-outline</v-icon>
+          <span>Top 10</span>
+        </button>
+      </nav>
     </div>
 
     <!-- Onglet Mes Top 10 -->
@@ -730,5 +756,72 @@
     .sort-select {
         background-color: var(--app-surface);
         border-radius: 8px;
+    }
+
+    /* Modern Segmented Navigation Bar */
+    .library-nav-pills {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.045);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        max-width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .library-nav-pills::-webkit-scrollbar {
+        display: none;
+    }
+
+    :root[data-theme='light'] .library-nav-pills {
+        background: rgba(15, 23, 42, 0.045);
+        border-color: rgba(15, 23, 42, 0.09);
+    }
+
+    .library-nav-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 7px 15px;
+        border-radius: 999px;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font-size: 0.84rem;
+        font-weight: 600;
+        opacity: 0.7;
+        white-space: nowrap;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color 0.18s ease, color 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .library-nav-pill:hover {
+        opacity: 1;
+        background: rgba(255, 255, 255, 0.06);
+    }
+
+    :root[data-theme='light'] .library-nav-pill:hover {
+        background: rgba(15, 23, 42, 0.06);
+    }
+
+    .library-nav-pill-active,
+    .library-nav-pill-active:hover {
+        background: #8C52FF;
+        color: #ffffff;
+        opacity: 1;
+        font-weight: 700;
+        box-shadow: 0 4px 14px rgba(140, 82, 255, 0.32);
+    }
+
+    :root[data-theme='light'] .library-nav-pill-active,
+    :root[data-theme='light'] .library-nav-pill-active:hover {
+        background: #7030F0;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(112, 48, 240, 0.26);
     }
 </style>

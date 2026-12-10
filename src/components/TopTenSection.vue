@@ -1,10 +1,13 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, defineAsyncComponent } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { useAuthStore } from '../stores/auth';
 import apiClient from '../api/client';
 import noPoster from '../assets/noPosterAvailable.webp';
 import TopTenEditorDialog from './TopTenEditorDialog.vue';
+
+const ShareCardDialog = defineAsyncComponent(() => import('./ShareCardDialog.vue'));
 
 const props = defineProps({
   userMovies: { type: Array, default: () => [] },
@@ -14,12 +17,26 @@ const props = defineProps({
 
 const emit = defineEmits(['tops-updated']);
 const router = useRouter();
+const authStore = useAuthStore();
 const { t } = useI18n();
 
 const activeCategory = ref('GLOBAL'); // 'GLOBAL' | 'MOVIE' | 'SERIE'
 const loading = ref(true);
 const tops = ref({ global: [], movie: [], serie: [] });
 const editorOpen = ref(false);
+const shareOpen = ref(false);
+const shareMounted = ref(false);
+
+const shareTopData = computed(() => ({
+  pseudo: authStore.user?.pseudo || '',
+  tops: tops.value,
+  initialCategory: activeCategory.value
+}));
+
+const openShareTop = () => {
+  shareMounted.value = true;
+  shareOpen.value = true;
+};
 
 const categoryMap = {
   GLOBAL: 'global',
@@ -88,17 +105,31 @@ defineExpose({ fetchTops, tops });
         </div>
       </div>
 
-      <v-btn
-        color="#8C52FF"
-        variant="tonal"
-        rounded="pill"
-        size="small"
-        prepend-icon="mdi-pencil-outline"
-        class="text-none font-weight-semibold px-4"
-        @click="editorOpen = true"
-      >
-        {{ activeItems.length > 0 ? $t('profile.editBtn') : $t('topTen.createBtn') }}
-      </v-btn>
+      <div class="d-flex flex-wrap align-center ga-2">
+        <v-btn
+          v-if="!loading && activeItems.length > 0"
+          color="#8C52FF"
+          variant="tonal"
+          rounded="pill"
+          size="small"
+          prepend-icon="mdi-share-variant-outline"
+          class="text-none font-weight-semibold px-4"
+          @click="openShareTop"
+        >
+          {{ $t('share.shareMyTop') }}
+        </v-btn>
+        <v-btn
+          color="#8C52FF"
+          variant="tonal"
+          rounded="pill"
+          size="small"
+          prepend-icon="mdi-pencil-outline"
+          class="text-none font-weight-semibold px-4"
+          @click="editorOpen = true"
+        >
+          {{ activeItems.length > 0 ? $t('profile.editBtn') : $t('topTen.createBtn') }}
+        </v-btn>
+      </div>
     </div>
 
     <!-- Category Switcher -->
@@ -126,8 +157,7 @@ defineExpose({ fetchTops, tops });
       <div
         v-for="(item, idx) in activeItems"
         :key="`${item.mediaType}-${item.mediaId}`"
-        class="top-card card-tooltip"
-        :data-tooltip="item.title"
+        class="top-card"
         role="button"
         tabindex="0"
         @click="openWork(item)"
@@ -194,6 +224,13 @@ defineExpose({ fetchTops, tops });
       :user-movies="userMovies"
       :user-series="userSeries"
       @saved="handleSaved"
+    />
+
+    <ShareCardDialog
+      v-if="shareMounted"
+      v-model="shareOpen"
+      mode="top10"
+      :top-data="shareTopData"
     />
   </component>
 </template>

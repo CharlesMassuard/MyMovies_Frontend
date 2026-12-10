@@ -1407,3 +1407,331 @@ function drawVerdictCard(ctx, x, y, w, h, palette, data) {
 
   ctx.restore();
 }
+
+/**
+ * Renders a branded HD PNG Top 10 showcase card (Podium #1-#3 + Ranked List #4-#10).
+ */
+export async function renderTopTenShareCard(options) {
+  const {
+    format = 'story', // 'story' (1080x1920 logical -> 1620x2880 px) | 'post' (1080x1350 -> 1620x2025 px)
+    theme = 'mymovies', // 'mymovies' | 'holiday'
+    locale = 'fr',
+    pseudo = '',
+    categoryBadge = 'TOP 10 GLOBAL',
+    headline = '',
+    items = [], // [{ rank, title, posterPath, mediaType, releaseYear, rating }]
+    showTypeLabels = false,
+    labels = {}
+  } = options;
+
+  const isStory = format === 'story';
+  const w = 1080;
+  const h = isStory ? 1920 : 1350;
+  const padX = 72;
+  const contentW = w - padX * 2;
+  const palette = PALETTES[theme] || PALETTES.mymovies;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * RENDER_SCALE);
+  canvas.height = Math.round(h * RENDER_SCALE);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  const list = items.slice(0, 10);
+  const podium = list.slice(0, 3);
+  const rest = list.slice(3, 10);
+
+  // Preload logo + high-res posters (#1-#3 w780, #4-#10 w342) in parallel
+  const [logoImg, ...allPosters] = await Promise.all([
+    loadLogo(),
+    ...podium.map(item => loadTmdbImage(item.posterPath, 'w780', 'w500')),
+    ...rest.map(item => loadTmdbImage(item.posterPath, 'w342', 'w185'))
+  ]);
+  const podiumImgs = allPosters.slice(0, podium.length);
+  const restImgs = allPosters.slice(podium.length);
+
+  drawBackground(ctx, w, h, theme, null);
+  drawHeader(ctx, w, logoImg, categoryBadge, palette, isStory, !isStory);
+
+  // User Headline
+  const titleY = isStory ? 186 : 134;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  if (pseudo) {
+    ctx.font = `700 ${isStory ? 25 : 22}px ${FONT_STACK}`;
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(`@${pseudo}`, padX, titleY);
+  }
+  ctx.font = `800 ${isStory ? 48 : 40}px ${FONT_STACK}`;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(truncateLine(ctx, headline, contentW), padX, titleY + (pseudo ? (isStory ? 34 : 28) : 0));
+  ctx.restore();
+
+  const footerLimitY = isStory ? h - 134 : h - 114;
+
+  const medalStyles = [
+    { bgStart: '#fbbf24', bgEnd: '#d97706', text: '#1c1917', border: 'rgba(251, 191, 36, 0.78)' },
+    { bgStart: '#f1f5f9', bgEnd: '#94a3b8', text: '#0f172a', border: 'rgba(226, 232, 240, 0.65)' },
+    { bgStart: '#f59e0b', bgEnd: '#92400e', text: '#ffffff', border: 'rgba(245, 158, 11, 0.65)' }
+  ];
+
+  // --- PODIUM #1 - #3 ---
+  const hasRest = rest.length > 0;
+  const posterW = hasRest ? (isStory ? 282 : 236) : isStory ? 290 : 276;
+  const posterH = Math.round(posterW * 1.5);
+  const posterGap = hasRest ? (isStory ? 45 : 44) : 34;
+  const podiumBlockH = posterH + 54;
+  const contentTopY = isStory ? 296 : 222;
+  const podiumY = hasRest
+    ? contentTopY
+    : contentTopY + Math.max(0, Math.floor((footerLimitY - contentTopY - podiumBlockH) / 2));
+
+  const totalPodiumW = podium.length * posterW + Math.max(0, podium.length - 1) * posterGap;
+  const podiumStartX = (w - totalPodiumW) / 2;
+
+  podium.forEach((item, idx) => {
+    const px = podiumStartX + idx * (posterW + posterGap);
+    const py = podiumY;
+    const img = podiumImgs[idx];
+    const medal = medalStyles[idx] || medalStyles[2];
+
+    ctx.save();
+    ctx.shadowColor = idx === 0 ? 'rgba(251, 191, 36, 0.22)' : 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = idx === 0 ? 34 : 26;
+    ctx.shadowOffsetY = 14;
+    roundRectPath(ctx, px, py, posterW, posterH, 20);
+    ctx.fillStyle = '#1b1d28';
+    ctx.fill();
+    ctx.restore();
+
+    if (img) {
+      drawCoverImage(ctx, img, px, py, posterW, posterH, 20, 0.3);
+    }
+
+    ctx.save();
+    roundRectPath(ctx, px, py, posterW, posterH, 20);
+    ctx.strokeStyle = medal.border;
+    ctx.lineWidth = idx === 0 ? 2.5 : 1.75;
+    ctx.stroke();
+
+    // Medal Rank Badge (#1, #2, #3)
+    const badgeW = isStory ? 58 : 52;
+    const badgeH = isStory ? 38 : 34;
+    const bx = px + 12;
+    const by = py + 12;
+    roundRectPath(ctx, bx, by, badgeW, badgeH, 11);
+    const mGrad = ctx.createLinearGradient(bx, by, bx + badgeW, by + badgeH);
+    mGrad.addColorStop(0, medal.bgStart);
+    mGrad.addColorStop(1, medal.bgEnd);
+    ctx.fillStyle = mGrad;
+    ctx.fill();
+
+    ctx.font = `900 ${isStory ? 22 : 19}px ${FONT_STACK}`;
+    ctx.fillStyle = medal.text;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`#${item.rank || idx + 1}`, bx + badgeW / 2, by + badgeH / 2 + 1);
+    ctx.restore();
+
+    if (item.rating > 0) {
+      const pillH = isStory ? 34 : 30;
+      const formattedScore = formatRatingScore(item.rating, locale);
+      drawPill(ctx, `★ ${formattedScore}/10`, px + 12, py + posterH - pillH - 12, {
+        font: `800 ${isStory ? 18 : 16}px ${FONT_STACK}`,
+        paddingX: isStory ? 14 : 11,
+        height: pillH,
+        bg: 'rgba(10, 11, 18, 0.88)',
+        border: 'rgba(251, 191, 36, 0.55)',
+        color: '#fde68a'
+      });
+    }
+
+    // Work title under poster
+    ctx.save();
+    ctx.font = `700 ${isStory ? 21 : 18}px ${FONT_STACK}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(truncateLine(ctx, item.title, posterW + 16), px + posterW / 2, py + posterH + 12);
+    ctx.restore();
+  });
+
+  // --- RANKED LIST #4 - #10 ---
+  if (hasRest) {
+    const listTopY = podiumY + posterH + (isStory ? 62 : 52);
+    const availH = footerLimitY - listTopY;
+
+    if (isStory) {
+      // Single-column crisp glass cards on Story 9:16
+      const rowGap = 15;
+      const rowH = Math.min(124, Math.floor((availH - rowGap * (rest.length - 1)) / rest.length));
+      const totalListH = rest.length * rowH + (rest.length - 1) * rowGap;
+      const startY = listTopY + Math.max(0, Math.floor((availH - totalListH) / 2));
+
+      rest.forEach((item, idx) => {
+        const rankNum = item.rank || idx + 4;
+        const ry = startY + idx * (rowH + rowGap);
+        drawGlassCard(ctx, padX, ry, contentW, rowH, 20, palette, false);
+
+        ctx.save();
+        // Rank pill
+        const rBoxSize = 46;
+        const rx = padX + 20;
+        const rcy = ry + rowH / 2;
+        roundRectPath(ctx, rx, rcy - rBoxSize / 2, rBoxSize, rBoxSize, 13);
+        ctx.fillStyle = palette.pillBg;
+        ctx.fill();
+        ctx.strokeStyle = palette.pillBorder;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+
+        ctx.font = `800 22px ${FONT_STACK}`;
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`#${rankNum}`, rx + rBoxSize / 2, rcy + 1);
+
+        // Mini poster
+        const thumbH = Math.min(rowH - 22, 94);
+        const thumbW = Math.round(thumbH * (2 / 3));
+        const tx = rx + rBoxSize + 18;
+        const ty = rcy - thumbH / 2;
+        roundRectPath(ctx, tx, ty, thumbW, thumbH, 10);
+        ctx.fillStyle = '#1b1d28';
+        ctx.fill();
+        if (restImgs[idx]) {
+          drawCoverImage(ctx, restImgs[idx], tx, ty, thumbW, thumbH, 10, 0.3);
+        }
+
+        // Right-aligned rating pill (if rated)
+        let rightReserve = 24;
+        if (item.rating > 0) {
+          const scoreStr = `★ ${formatRatingScore(item.rating, locale)}/10`;
+          const pW = drawPill(ctx, scoreStr, padX + contentW - 22, rcy - 18, {
+            font: `800 19px ${FONT_STACK}`,
+            paddingX: 16,
+            height: 36,
+            bg: 'rgba(251, 191, 36, 0.14)',
+            border: 'rgba(251, 191, 36, 0.4)',
+            color: '#fde68a',
+            align: 'right'
+          });
+          rightReserve = pW + 40;
+        }
+
+        // Title + Metadata
+        const metaX = tx + thumbW + 20;
+        const metaW = padX + contentW - rightReserve - metaX;
+        const subParts = [];
+        if (showTypeLabels) {
+          subParts.push(item.mediaType === 'serie' ? labels.series || 'Série' : labels.movie || 'Film');
+        }
+        if (item.releaseYear) subParts.push(item.releaseYear);
+        const subLine = subParts.join(' · ');
+
+        ctx.textAlign = 'left';
+        ctx.font = `800 26px ${FONT_STACK}`;
+        ctx.fillStyle = '#ffffff';
+        ctx.textBaseline = subLine ? 'bottom' : 'middle';
+        ctx.fillText(truncateLine(ctx, item.title, metaW), metaX, subLine ? rcy - 1 : rcy + 1);
+
+        if (subLine) {
+          ctx.font = `600 19px ${FONT_STACK}`;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+          ctx.textBaseline = 'top';
+          ctx.fillText(truncateLine(ctx, subLine, metaW), metaX, rcy + 6);
+        }
+        ctx.restore();
+      });
+    } else {
+      // 2-column compact glass grid on Post 4:5 (up to 4 rows)
+      const cols = 2;
+      const colGap = 18;
+      const colW = (contentW - colGap) / cols;
+      const numRows = Math.ceil(rest.length / cols);
+      const rowGap = 14;
+      const rowH = Math.min(130, Math.floor((availH - rowGap * (numRows - 1)) / numRows));
+      const totalGridH = numRows * rowH + (numRows - 1) * rowGap;
+      const startY = listTopY + Math.max(0, Math.floor((availH - totalGridH) / 2));
+
+      rest.forEach((item, idx) => {
+        const rankNum = item.rank || idx + 4;
+        const row = Math.floor(idx / cols);
+        const col = idx % cols;
+        const isLastLonely = rest.length % 2 === 1 && idx === rest.length - 1;
+        const cxCard = isLastLonely ? (w - colW) / 2 : padX + col * (colW + colGap);
+        const cyCard = startY + row * (rowH + rowGap);
+        const rcy = cyCard + rowH / 2;
+
+        drawGlassCard(ctx, cxCard, cyCard, colW, rowH, 18, palette, false);
+
+        ctx.save();
+        // Rank badge
+        const rBoxSize = 38;
+        const rx = cxCard + 14;
+        roundRectPath(ctx, rx, rcy - rBoxSize / 2, rBoxSize, rBoxSize, 11);
+        ctx.fillStyle = palette.pillBg;
+        ctx.fill();
+        ctx.strokeStyle = palette.pillBorder;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.font = `800 18px ${FONT_STACK}`;
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`#${rankNum}`, rx + rBoxSize / 2, rcy + 1);
+
+        // Mini poster
+        const thumbH = Math.min(rowH - 22, 92);
+        const thumbW = Math.round(thumbH * (2 / 3));
+        const tx = rx + rBoxSize + 12;
+        const ty = rcy - thumbH / 2;
+        roundRectPath(ctx, tx, ty, thumbW, thumbH, 9);
+        ctx.fillStyle = '#1b1d28';
+        ctx.fill();
+        if (restImgs[idx]) {
+          drawCoverImage(ctx, restImgs[idx], tx, ty, thumbW, thumbH, 9, 0.3);
+        }
+
+        // Title (up to 2 lines) + subtle meta/rating
+        const textX = tx + thumbW + 14;
+        const textW = cxCard + colW - 14 - textX;
+        ctx.textAlign = 'left';
+        ctx.font = `800 21px ${FONT_STACK}`;
+        const lines = wrapText(ctx, item.title, textW, 2);
+
+        const subParts = [];
+        if (item.releaseYear) subParts.push(item.releaseYear);
+        if (item.rating > 0) subParts.push(`★ ${formatRatingScore(item.rating, locale)}/10`);
+        const subLine = subParts.join(' · ');
+
+        const lineH = 26;
+        const blockH = lines.length * lineH + (subLine ? 24 : 0);
+        let textY = rcy - blockH / 2;
+
+        ctx.fillStyle = '#ffffff';
+        ctx.textBaseline = 'top';
+        lines.forEach(line => {
+          ctx.fillText(line, textX, textY);
+          textY += lineH;
+        });
+
+        if (subLine) {
+          ctx.font = `700 16px ${FONT_STACK}`;
+          ctx.fillStyle = item.rating > 0 ? '#fde68a' : 'rgba(255, 255, 255, 0.56)';
+          ctx.fillText(truncateLine(ctx, subLine, textW), textX, textY + 4);
+        }
+        ctx.restore();
+      });
+    }
+  }
+
+  drawFooter(ctx, w, h, labels.footerTagline || '', isStory);
+
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png', 1));
+  return { canvas, blob, dataUrl: canvas.toDataURL('image/png') };
+}
