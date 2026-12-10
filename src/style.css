@@ -3,8 +3,12 @@
   --app-surface: #171922;
   --app-border: #2a2d38;
   --poster-border: #18202d;
-  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-top-raw: env(safe-area-inset-top, 0px);
+  /* Add subtle breathing room below Dynamic Island / iOS status-bar blur ONLY when a top inset exists (0px on desktop/Android) */
+  --safe-top: calc(var(--safe-top-raw) + min(var(--safe-top-raw), 10px));
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --header-height: 68px;
   --header-total-height: calc(var(--header-height) + var(--safe-top));
   font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
@@ -47,6 +51,38 @@ body {
 
 #app {
   min-height: 100vh;
+}
+
+/* ==========================================================================
+   iOS PWA Safe Areas (Dynamic Island, Notch & Home Indicator) for Overlays
+   ========================================================================== */
+.v-dialog:not(.v-dialog--fullscreen) > .v-overlay__content {
+  margin-top: max(24px, calc(var(--safe-top, 0px) + 12px)) !important;
+  margin-bottom: max(24px, calc(var(--safe-bottom, 0px) + 12px)) !important;
+  margin-left: max(24px, var(--safe-left, 0px)) !important;
+  margin-right: max(24px, var(--safe-right, 0px)) !important;
+  max-height: calc(
+    100% - max(24px, calc(var(--safe-top, 0px) + 12px)) - max(24px, calc(var(--safe-bottom, 0px) + 12px))
+  ) !important;
+  max-width: calc(
+    100% - max(24px, var(--safe-left, 0px)) - max(24px, var(--safe-right, 0px))
+  ) !important;
+}
+
+.v-dialog.v-dialog--fullscreen > .v-overlay__content {
+  padding-top: var(--safe-top, 0px);
+  padding-bottom: var(--safe-bottom, 0px);
+  padding-left: var(--safe-left, 0px);
+  padding-right: var(--safe-right, 0px);
+}
+
+.v-menu > .v-overlay__content {
+  max-height: calc(100% - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 24px);
+}
+
+.v-snackbar .v-overlay__content {
+  margin-top: max(8px, var(--safe-top, 0px));
+  margin-bottom: max(8px, calc(var(--safe-bottom, 0px) + 8px));
 }
 
 /* ==========================================================================

@@ -37,8 +37,8 @@ onUnmounted(() => window.removeEventListener('scroll', handleScroll));
 <style scoped>
 .back-to-top-btn {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: calc(24px + var(--safe-right, 0px));
+  bottom: calc(24px + var(--safe-bottom, 0px));
   z-index: 950;
   width: 44px;
   height: 44px;

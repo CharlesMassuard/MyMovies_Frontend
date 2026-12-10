@@ -307,13 +307,13 @@ const highlights = [
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 24px 20px;
+  padding: calc(24px + var(--safe-top, 0px)) max(20px, var(--safe-right, 0px)) calc(24px + var(--safe-bottom, 0px)) max(20px, var(--safe-left, 0px));
   overflow: hidden;
 }
 
 @media (min-width: 600px) {
   .auth-form-pane {
-    padding: 28px 40px;
+    padding: calc(28px + var(--safe-top, 0px)) max(40px, var(--safe-right, 0px)) calc(28px + var(--safe-bottom, 0px)) max(40px, var(--safe-left, 0px));
   }
 }
 

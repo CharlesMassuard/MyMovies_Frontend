@@ -283,7 +283,7 @@ const openNotification = (item) => {
 }
 
 .notif-list {
-  max-height: 400px;
+  max-height: min(400px, calc(100vh - var(--header-total-height, 68px) - var(--safe-bottom, 0px) - 140px));
   overflow-y: auto;
   padding: 6px;
 }

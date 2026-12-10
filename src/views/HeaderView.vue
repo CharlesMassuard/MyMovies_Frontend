@@ -1259,7 +1259,7 @@ const returnMain = () => {
 
 @media (max-width: 767px) {
   .header-inner {
-    padding: 0 10px;
+    padding: 0 max(10px, var(--safe-right, 0px)) 0 max(10px, var(--safe-left, 0px));
     gap: 8px;
   }
   .header-left {

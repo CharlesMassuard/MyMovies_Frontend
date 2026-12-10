@@ -677,8 +677,15 @@ watch([format, period, cardTheme, includeComment, includeDate], () => {
   color: #7030F0;
 }
 
+.share-dialog-header {
+  flex-shrink: 0;
+}
+
 .share-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .preview-frame {

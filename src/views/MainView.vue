@@ -1207,6 +1207,7 @@ onUnmounted(() => clearInterval(spotlightTimer));
 .hero-skeleton {
   display: flex;
   align-items: flex-end;
+  padding-top: var(--header-total-height, 68px);
   padding-bottom: 56px;
   background: linear-gradient(135deg, rgba(140, 82, 255, 0.12) 0%, rgba(23, 25, 34, 0.9) 60%, var(--app-background) 100%);
 }
@@ -1218,6 +1219,7 @@ onUnmounted(() => clearInterval(spotlightTimer));
   height: 100%;
   display: flex;
   align-items: flex-end;
+  padding-top: var(--header-total-height, 68px);
   padding-bottom: 56px;
   cursor: pointer;
 }

@@ -159,6 +159,10 @@ export const applyThemePreference = (preference = getThemePreference()) => {
 
   vuetify.theme.change(activeTheme)
   document.documentElement.dataset.theme = activeTheme
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]')
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', activeTheme === 'light' ? '#ffffff' : '#0f1015')
+  }
 }
 
 export const themePreference = () => getThemePreference()

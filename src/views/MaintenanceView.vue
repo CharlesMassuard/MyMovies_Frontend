@@ -82,6 +82,8 @@ const checkStatus = () => {
 .v-container {
     position: relative;
     z-index: 1;
+    padding-top: calc(16px + var(--safe-top, 0px));
+    padding-bottom: calc(16px + var(--safe-bottom, 0px));
 }
 
 /*animation-douce-de-pulsation-sur-l-icone-pour-faire-patienter*/

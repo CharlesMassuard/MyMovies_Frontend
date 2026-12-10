@@ -96,7 +96,7 @@ const goBack = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px 16px;
+  padding: calc(40px + var(--safe-top, 0px)) max(16px, var(--safe-right, 0px)) calc(40px + var(--safe-bottom, 0px)) max(16px, var(--safe-left, 0px));
   background: var(--app-background);
   overflow: hidden;
 }
