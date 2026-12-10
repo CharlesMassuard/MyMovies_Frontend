@@ -1,0 +1,1354 @@
+import apiClient from '../api/client';
+import logoWhiteSrc from '../assets/logoMyMoviesTxtWhite.webp';
+
+const FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+const imageCache = new Map();
+
+const PALETTES = {
+  mymovies: {
+    base: '#0b0c14',
+    glow1: 'rgba(140, 82, 255, 0.42)',
+    glow2: 'rgba(194, 24, 91, 0.26)',
+    glow3: 'rgba(59, 130, 246, 0.14)',
+    cardBg: 'rgba(255, 255, 255, 0.068)',
+    cardBorder: 'rgba(255, 255, 255, 0.13)',
+    heroBgTop: 'rgba(140, 82, 255, 0.24)',
+    heroBgBottom: 'rgba(23, 25, 38, 0.78)',
+    heroBorder: 'rgba(196, 167, 255, 0.34)',
+    accent: '#c4a7ff',
+    accentStrong: '#8C52FF',
+    avatarTop: '#8C52FF',
+    avatarBottom: '#5e2ced',
+    pillBg: 'rgba(140, 82, 255, 0.24)',
+    pillBorder: 'rgba(196, 167, 255, 0.4)',
+    pillText: '#ede9fe',
+    actTop: '#a78bfa',
+    actBottom: '#7030F0',
+    actPeakTop: '#f472b6',
+    actPeakBottom: '#8C52FF',
+    barTop: '#60a5fa',
+    barBottom: '#4f46e5',
+    barPeakTop: '#38bdf8',
+    barPeakBottom: '#4338ca'
+  },
+  holiday: {
+    base: '#11090e',
+    glow1: 'rgba(220, 38, 38, 0.42)',
+    glow2: 'rgba(125, 211, 252, 0.22)',
+    glow3: 'rgba(185, 28, 28, 0.18)',
+    cardBg: 'rgba(255, 255, 255, 0.062)',
+    cardBorder: 'rgba(125, 211, 252, 0.2)',
+    heroBgTop: 'rgba(185, 28, 28, 0.32)',
+    heroBgBottom: 'rgba(24, 14, 20, 0.82)',
+    heroBorder: 'rgba(252, 165, 165, 0.34)',
+    accent: '#7dd3fc',
+    accentStrong: '#dc2626',
+    avatarTop: '#dc2626',
+    avatarBottom: '#991b1b',
+    pillBg: 'rgba(56, 189, 248, 0.18)',
+    pillBorder: 'rgba(125, 211, 252, 0.42)',
+    pillText: '#e0f2fe',
+    actTop: '#dc2626',
+    actBottom: '#7f1d1d',
+    actPeakTop: '#fb7185',
+    actPeakBottom: '#be123c',
+    barTop: '#7dd3fc',
+    barBottom: '#0284c7',
+    barPeakTop: '#bae6fd',
+    barPeakBottom: '#0369a1'
+  },
+  backdrop: {
+    base: '#0a0b10',
+    glow1: 'rgba(140, 82, 255, 0.22)',
+    glow2: 'rgba(15, 23, 42, 0.4)',
+    glow3: 'rgba(255, 255, 255, 0.06)',
+    cardBg: 'rgba(14, 16, 24, 0.68)',
+    cardBorder: 'rgba(255, 255, 255, 0.16)',
+    heroBgTop: 'rgba(18, 20, 30, 0.78)',
+    heroBgBottom: 'rgba(10, 11, 16, 0.86)',
+    heroBorder: 'rgba(255, 255, 255, 0.18)',
+    accent: '#e2e8f0',
+    accentStrong: '#8C52FF',
+    avatarTop: '#8C52FF',
+    avatarBottom: '#5e2ced',
+    pillBg: 'rgba(255, 255, 255, 0.14)',
+    pillBorder: 'rgba(255, 255, 255, 0.24)',
+    pillText: '#ffffff',
+    actTop: '#a78bfa',
+    actBottom: '#7030F0',
+    actPeakTop: '#f472b6',
+    actPeakBottom: '#8C52FF',
+    barTop: '#60a5fa',
+    barBottom: '#4f46e5',
+    barPeakTop: '#38bdf8',
+    barPeakBottom: '#4338ca'
+  }
+};
+
+function loadImageElement(src, crossOrigin = null) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (crossOrigin) img.crossOrigin = crossOrigin;
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+async function loadLogo() {
+  if (imageCache.has('__logo__')) return imageCache.get('__logo__');
+  try {
+    const img = await loadImageElement(logoWhiteSrc);
+    imageCache.set('__logo__', img);
+    return img;
+  } catch {
+    return null;
+  }
+}
+
+async function loadTmdbImage(path, size = 'w500') {
+  if (!path) return null;
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  const key = `${size}:${normalized}`;
+  if (imageCache.has(key)) return imageCache.get(key);
+
+  try {
+    const res = await apiClient.get('/movies/image-proxy', {
+      params: { path: normalized, size },
+      responseType: 'blob'
+    });
+    const blobUrl = URL.createObjectURL(res.data);
+    try {
+      const img = await loadImageElement(blobUrl);
+      imageCache.set(key, img);
+      URL.revokeObjectURL(blobUrl);
+      return img;
+    } catch {
+      URL.revokeObjectURL(blobUrl);
+    }
+  } catch {
+    // Fall through to direct CORS attempt
+  }
+
+  try {
+    const img = await loadImageElement(
+      `https://image.tmdb.org/t/p/${size}${normalized}?canvas=1`,
+      'anonymous'
+    );
+    imageCache.set(key, img);
+    return img;
+  } catch {
+    return null;
+  }
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function drawCoverImage(ctx, img, x, y, w, h, radius = 0, positionY = 0.5) {
+  if (!img) return;
+  ctx.save();
+  if (radius > 0) {
+    roundRectPath(ctx, x, y, w, h, radius);
+    ctx.clip();
+  } else {
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+  }
+
+  const imgRatio = img.naturalWidth / img.naturalHeight;
+  const boxRatio = w / h;
+  let drawW, drawH, offsetX, offsetY;
+
+  if (imgRatio > boxRatio) {
+    drawH = h;
+    drawW = h * imgRatio;
+    offsetX = x - (drawW - w) / 2;
+    offsetY = y;
+  } else {
+    drawW = w;
+    drawH = w / imgRatio;
+    offsetX = x;
+    offsetY = y - (drawH - h) * positionY;
+  }
+
+  ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+  ctx.restore();
+}
+
+function drawGlassCard(ctx, x, y, w, h, r, palette, isHero = false) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.36)';
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 14;
+  roundRectPath(ctx, x, y, w, h, r);
+  if (isHero) {
+    const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+    grad.addColorStop(0, palette.heroBgTop);
+    grad.addColorStop(1, palette.heroBgBottom);
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = palette.cardBg;
+  }
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  roundRectPath(ctx, x, y, w, h, r);
+  ctx.strokeStyle = isHero ? palette.heroBorder : palette.cardBorder;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPill(ctx, text, x, y, opts = {}) {
+  const {
+    font = `700 22px ${FONT_STACK}`,
+    paddingX = 24,
+    height = 46,
+    bg = 'rgba(255,255,255,0.12)',
+    border = 'rgba(255,255,255,0.2)',
+    color = '#ffffff',
+    align = 'left'
+  } = opts;
+
+  ctx.save();
+  ctx.font = font;
+  const textW = ctx.measureText(text).width;
+  const pillW = textW + paddingX * 2;
+  let startX = x;
+  if (align === 'right') startX = x - pillW;
+  else if (align === 'center') startX = x - pillW / 2;
+
+  roundRectPath(ctx, startX, y, pillW, height, height / 2);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  if (border) {
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, startX + pillW / 2, y + height / 2 + 1);
+  ctx.restore();
+  return pillW;
+}
+
+function drawAuthorPill(ctx, cx, y, labelText, pseudo, palette) {
+  const initials = (pseudo || '?').trim().slice(0, 2).toUpperCase();
+  const height = 52;
+  const avatarR = 17;
+  const font = `800 21px ${FONT_STACK}`;
+
+  ctx.save();
+  ctx.font = font;
+  const safeLabel = truncateLine(ctx, labelText, 640);
+  const textW = ctx.measureText(safeLabel).width;
+  const padLeft = 10;
+  const padRight = 24;
+  const gap = 12;
+  const pillW = padLeft + avatarR * 2 + gap + textW + padRight;
+  const startX = cx - pillW / 2;
+
+  // Outer pill
+  roundRectPath(ctx, startX, y, pillW, height, height / 2);
+  ctx.fillStyle = palette.pillBg;
+  ctx.fill();
+  ctx.strokeStyle = palette.pillBorder;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Circular monogram avatar
+  const acx = startX + padLeft + avatarR;
+  const acy = y + height / 2;
+  const grad = ctx.createLinearGradient(acx - avatarR, acy - avatarR, acx + avatarR, acy + avatarR);
+  grad.addColorStop(0, palette.avatarTop);
+  grad.addColorStop(1, palette.avatarBottom);
+  ctx.beginPath();
+  ctx.arc(acx, acy, avatarR, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.font = `800 15px ${FONT_STACK}`;
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(initials, acx, acy + 1);
+
+  // Label text
+  ctx.font = font;
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(safeLabel, acx + avatarR + gap, acy + 1);
+  ctx.restore();
+  return height;
+}
+
+function drawStar(ctx, cx, cy, outerR, innerR, fillStyle, strokeStyle = null) {
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  if (fillStyle) {
+    ctx.fillStyle = fillStyle;
+    ctx.fill();
+  }
+  if (strokeStyle) {
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawSnowflake(ctx, cx, cy, radius, color) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1.5, radius * 0.08);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -radius);
+    ctx.moveTo(0, -radius * 0.55);
+    ctx.lineTo(-radius * 0.26, -radius * 0.78);
+    ctx.moveTo(0, -radius * 0.55);
+    ctx.lineTo(radius * 0.26, -radius * 0.78);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function wrapText(ctx, text, maxWidth, maxLines) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const words = clean.split(' ');
+  const lines = [];
+  let current = '';
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width <= maxWidth) {
+      current = test;
+    } else {
+      if (current) {
+        lines.push(current);
+        current = word;
+      } else {
+        let cut = word;
+        while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) {
+          cut = cut.slice(0, -1);
+        }
+        lines.push(`${cut}…`);
+        current = '';
+      }
+      if (lines.length === maxLines) break;
+    }
+  }
+
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  } else if (lines.length === maxLines && current) {
+    let last = lines[maxLines - 1];
+    while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+      last = last.slice(0, -1);
+    }
+    lines[maxLines - 1] = `${last.replace(/[.,;:!?\s]+$/, '')}…`;
+  }
+
+  return lines;
+}
+
+function truncateLine(ctx, text, maxWidth) {
+  const s = String(text || '').trim();
+  if (ctx.measureText(s).width <= maxWidth) return s;
+  let cut = s;
+  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) {
+    cut = cut.slice(0, -1);
+  }
+  return `${cut}…`;
+}
+
+function drawBackground(ctx, w, h, themeKey, backdropImg = null) {
+  const palette = PALETTES[themeKey] || PALETTES.mymovies;
+
+  ctx.fillStyle = palette.base;
+  ctx.fillRect(0, 0, w, h);
+
+  if (backdropImg) {
+    ctx.save();
+    ctx.filter = themeKey === 'backdrop' ? 'blur(26px) saturate(1.25)' : 'blur(34px) saturate(1.1)';
+    ctx.globalAlpha = themeKey === 'backdrop' ? 0.48 : 0.16;
+    drawCoverImage(ctx, backdropImg, -40, -40, w + 80, h + 80, 0, 0.25);
+    ctx.restore();
+
+    const vig = ctx.createLinearGradient(0, 0, 0, h);
+    vig.addColorStop(0, 'rgba(9, 10, 16, 0.72)');
+    vig.addColorStop(0.45, 'rgba(9, 10, 16, 0.56)');
+    vig.addColorStop(1, 'rgba(9, 10, 16, 0.94)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  const g1 = ctx.createRadialGradient(w * 0.15, h * 0.12, 0, w * 0.15, h * 0.12, w * 0.85);
+  g1.addColorStop(0, palette.glow1);
+  g1.addColorStop(1, 'transparent');
+  ctx.fillStyle = g1;
+  ctx.fillRect(0, 0, w, h);
+
+  const g2 = ctx.createRadialGradient(w * 0.88, h * 0.82, 0, w * 0.88, h * 0.82, w * 0.8);
+  g2.addColorStop(0, palette.glow2);
+  g2.addColorStop(1, 'transparent');
+  ctx.fillStyle = g2;
+  ctx.fillRect(0, 0, w, h);
+
+  const g3 = ctx.createRadialGradient(w * 0.5, h * 0.45, 0, w * 0.5, h * 0.45, w * 0.7);
+  g3.addColorStop(0, palette.glow3);
+  g3.addColorStop(1, 'transparent');
+  ctx.fillStyle = g3;
+  ctx.fillRect(0, 0, w, h);
+
+  if (themeKey === 'holiday') {
+    const flakes = [
+      [w * 0.88, h * 0.12, 34, 0.2],
+      [w * 0.12, h * 0.26, 22, 0.14],
+      [w * 0.92, h * 0.48, 26, 0.14],
+      [w * 0.08, h * 0.78, 30, 0.18],
+      [w * 0.82, h * 0.90, 20, 0.16]
+    ];
+    flakes.forEach(([fx, fy, r, alpha]) => {
+      drawSnowflake(ctx, fx, fy, r, `rgba(186, 230, 253, ${alpha})`);
+    });
+  }
+
+  ctx.save();
+  roundRectPath(ctx, 24, 24, w - 48, h - 48, 36);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawHeader(ctx, w, logoImg, badgeText, palette, isStory, compact = false) {
+  const padX = 72;
+  const topY = compact ? (isStory ? 68 : 50) : isStory ? 84 : 62;
+  const logoH = compact ? (isStory ? 52 : 46) : isStory ? 58 : 52;
+
+  if (logoImg) {
+    const logoW = (logoImg.naturalWidth / logoImg.naturalHeight) * logoH;
+    ctx.drawImage(logoImg, padX, topY, logoW, logoH);
+  } else {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 40px ${FONT_STACK}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('MyMovies', padX, topY + logoH / 2);
+  }
+
+  if (badgeText) {
+    drawPill(ctx, badgeText.toUpperCase(), w - padX, topY + (logoH - 42) / 2, {
+      font: `700 19px ${FONT_STACK}`,
+      paddingX: 22,
+      height: 42,
+      bg: palette.pillBg,
+      border: palette.pillBorder,
+      color: palette.pillText,
+      align: 'right'
+    });
+  }
+}
+
+function drawFooter(ctx, w, h, rightText, isStory) {
+  const padX = 72;
+  const lineY = isStory ? h - 112 : h - 92;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(padX, lineY);
+  ctx.lineTo(w - padX, lineY);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const textY = lineY + (isStory ? 42 : 36);
+  ctx.font = `700 23px ${FONT_STACK}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('mymovies.charlesmassuard.com', padX, textY);
+
+  if (rightText) {
+    ctx.font = `600 21px ${FONT_STACK}`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+    ctx.textAlign = 'right';
+    ctx.fillText(truncateLine(ctx, rightText, 420), w - padX, textY);
+  }
+  ctx.restore();
+}
+
+function drawBarChartCard(ctx, x, y, w, h, title, items, palette, variant = 'rating', compact = false) {
+  drawGlassCard(ctx, x, y, w, h, 26, palette, false);
+
+  const innerPadX = compact ? 22 : 34;
+  const titleY = y + (compact ? 22 : 24);
+
+  ctx.save();
+  ctx.font = `700 ${compact ? 17 : 19}px ${FONT_STACK}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(truncateLine(ctx, title.toUpperCase(), w - innerPadX * 2), x + innerPadX, titleY);
+
+  const count = items.length;
+  if (count === 0) {
+    ctx.restore();
+    return;
+  }
+
+  const barsLeft = x + innerPadX;
+  const barsW = w - innerPadX * 2;
+  const barGap = compact ? 7 : count > 10 ? 12 : 16;
+  const barW = (barsW - barGap * (count - 1)) / count;
+  const topOffset = compact ? 64 : 74;
+  const bottomOffset = compact ? 42 : 46;
+  const maxBarH = Math.max(40, h - topOffset - bottomOffset);
+  const barBaseY = y + h - bottomOffset;
+
+  const normalTop = variant === 'activity' ? palette.actTop : palette.barTop;
+  const normalBottom = variant === 'activity' ? palette.actBottom : palette.barBottom;
+  const peakTop = variant === 'activity' ? palette.actPeakTop : palette.barPeakTop;
+  const peakBottom = variant === 'activity' ? palette.actPeakBottom : palette.barPeakBottom;
+
+  items.forEach((item, idx) => {
+    const bx = barsLeft + idx * (barW + barGap);
+    const bh = item.count > 0 ? Math.max(12, (item.heightPct / 100) * maxBarH) : 5;
+    const by = barBaseY - bh;
+
+    // Subtle track
+    roundRectPath(ctx, bx, barBaseY - maxBarH, barW, maxBarH, compact ? 6 : 9);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.fill();
+
+    // Fill
+    roundRectPath(ctx, bx, by, barW, bh, compact ? 6 : 9);
+    if (item.count > 0) {
+      const grad = ctx.createLinearGradient(bx, by, bx, barBaseY);
+      grad.addColorStop(0, item.isPeak ? peakTop : normalTop);
+      grad.addColorStop(1, item.isPeak ? peakBottom : normalBottom);
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    }
+    ctx.fill();
+
+    // Count above bar (when non-zero)
+    if (item.count > 0) {
+      ctx.font = `700 ${compact ? 14 : 17}px ${FONT_STACK}`;
+      ctx.fillStyle = item.isPeak ? '#ffffff' : 'rgba(255, 255, 255, 0.72)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(String(item.count), bx + barW / 2, by - 5);
+    }
+
+    // Bottom axis label
+    ctx.font = `700 ${compact ? 15 : 18}px ${FONT_STACK}`;
+    ctx.fillStyle = item.isPeak ? '#ffffff' : 'rgba(255, 255, 255, 0.56)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(String(item.label), bx + barW / 2, barBaseY + 10);
+  });
+
+  ctx.restore();
+}
+
+/**
+ * Renders a branded HD PNG stats recap card onto a Canvas element and returns { canvas, dataUrl, blob }.
+ */
+export async function renderStatsShareCard(options) {
+  const {
+    format = 'story', // 'story' (1080x1920) | 'post' (1080x1350)
+    theme = 'mymovies', // 'mymovies' | 'holiday'
+    period = 'all', // 'all' | 'year' | 'month'
+    pseudo = '',
+    periodLabel = '',
+    headline = '',
+    durationMain = '0h',
+    durationSub = '',
+    watchingsText = '',
+    moviesCount = 0,
+    moviesLabel = '',
+    seriesCount = 0,
+    seriesLabel = '',
+    avgRating = '—',
+    avgRatingLabel = '',
+    topArtist = null, // { name, count, countText, profilePath }
+    topArtistLabel = '',
+    topWorks = [], // [{ title, posterPath, rating }]
+    monthlyDistribution = [], // [{ label, count, heightPct, isPeak }] (12 months for annual recap)
+    ratingDistribution = [], // [{ label, count, heightPct, isPeak }] (1..10)
+    labels = {}
+  } = options;
+
+  const isStory = format === 'story';
+  const isAnnual = period === 'year';
+  const hasTopArtist = Boolean(topArtist && topArtist.name);
+  const compactPost = !isStory && isAnnual && hasTopArtist;
+  const w = 1080;
+  const h = isStory ? 1920 : 1350;
+  const padX = 72;
+  const contentW = w - padX * 2;
+  const palette = PALETTES[theme] || PALETTES.mymovies;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  // Preload logo + up to 3 top posters + optional top artist portrait in parallel
+  const worksToShow = topWorks.slice(0, 3);
+  const [logoImg, artistImg, ...posterImgs] = await Promise.all([
+    loadLogo(),
+    hasTopArtist && topArtist.profilePath ? loadTmdbImage(topArtist.profilePath, 'w185') : Promise.resolve(null),
+    ...worksToShow.map(item => loadTmdbImage(item.posterPath, 'w342'))
+  ]);
+
+  drawBackground(ctx, w, h, theme, null);
+  drawHeader(ctx, w, logoImg, periodLabel, palette, isStory, compactPost);
+
+  // User Headline
+  const titleY = compactPost ? 128 : isStory ? 198 : isAnnual ? 148 : 162;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  if (pseudo) {
+    ctx.font = `700 ${compactPost ? 22 : 25}px ${FONT_STACK}`;
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(`@${pseudo}`, padX, titleY);
+  }
+  ctx.font = `800 ${compactPost ? 38 : isStory ? 52 : isAnnual ? 42 : 44}px ${FONT_STACK}`;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(truncateLine(ctx, headline, contentW), padX, titleY + (pseudo ? (compactPost ? 30 : 35) : 0));
+  ctx.restore();
+
+  // Hero Watch Time Card
+  const heroY = compactPost ? 214 : isStory ? 320 : isAnnual ? 248 : 264;
+  const heroH = compactPost ? 186 : isStory ? 276 : isAnnual ? 210 : 226;
+  drawGlassCard(ctx, padX, heroY, contentW, heroH, 30, palette, true);
+
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = `700 ${compactPost ? 19 : 21}px ${FONT_STACK}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+  ctx.fillText((labels.watchTime || 'TEMPS DE VISIONNAGE').toUpperCase(), padX + 38, heroY + (compactPost ? 26 : 36));
+
+  const numFontSize = compactPost ? 76 : isStory ? 112 : isAnnual ? 86 : 92;
+  ctx.font = `900 ${numFontSize}px ${FONT_STACK}`;
+  ctx.fillStyle = '#ffffff';
+  const numY = heroY + (compactPost ? 54 : isStory ? 74 : 66);
+  ctx.fillText(durationMain, padX + 36, numY);
+
+  if (durationSub) {
+    const mainW = ctx.measureText(durationMain).width;
+    ctx.font = `700 ${compactPost ? 31 : isStory ? 44 : 35}px ${FONT_STACK}`;
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(`(${durationSub})`, padX + 52 + mainW, numY + (compactPost ? 36 : isStory ? 54 : 42));
+  }
+
+  if (watchingsText) {
+    drawPill(ctx, watchingsText, padX + 36, heroY + heroH - (compactPost ? 50 : isStory ? 72 : 60), {
+      font: `700 ${compactPost ? 19 : 21}px ${FONT_STACK}`,
+      paddingX: 18,
+      height: compactPost ? 36 : 40,
+      bg: 'rgba(255, 255, 255, 0.11)',
+      border: 'rgba(255, 255, 255, 0.16)',
+      color: '#ffffff'
+    });
+  }
+  ctx.restore();
+
+  // KPI Bento Grid: 2x2 when a clear top artist exists, otherwise 1x3 row (no empty artist card)
+  const gridY = heroY + heroH + (compactPost ? 18 : isStory ? 28 : 22);
+  const cols = hasTopArtist ? 2 : 3;
+  const gap = compactPost ? 18 : hasTopArtist ? (isStory ? 24 : 22) : 20;
+  const tileW = (contentW - gap * (cols - 1)) / cols;
+  const tileH = hasTopArtist
+    ? compactPost
+      ? 120
+      : isStory
+      ? 160
+      : 138
+    : isStory
+    ? 176
+    : isAnnual
+    ? 146
+    : 156;
+
+  const tiles = [
+    { kind: 'number', value: String(moviesCount), label: moviesLabel, accent: '#60a5fa', star: false },
+    { kind: 'number', value: String(seriesCount), label: seriesLabel, accent: palette.accent, star: false },
+    { kind: 'number', value: avgRating !== '—' ? `${avgRating}/10` : '—', label: avgRatingLabel, accent: '#fbbf24', star: avgRating !== '—' }
+  ];
+  if (hasTopArtist) {
+    tiles.push({ kind: 'artist', artist: topArtist, label: topArtistLabel, accent: '#f472b6' });
+  }
+
+  tiles.forEach((tile, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const tx = padX + col * (tileW + gap);
+    const ty = gridY + row * (tileH + gap);
+
+    drawGlassCard(ctx, tx, ty, tileW, tileH, 24, palette, false);
+
+    ctx.save();
+    const headerY = ty + (compactPost ? 28 : 34);
+    const leftPad = hasTopArtist ? 30 : 26;
+    ctx.beginPath();
+    ctx.arc(tx + leftPad + 2, headerY, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = tile.accent;
+    ctx.fill();
+
+    ctx.font = `700 ${compactPost ? 18 : hasTopArtist ? 20 : 19}px ${FONT_STACK}`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.64)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncateLine(ctx, tile.label, tileW - leftPad - 42), tx + leftPad + 18, headerY + 1);
+
+    if (tile.kind === 'artist') {
+      const a = tile.artist;
+      let textX = tx + 28;
+      const bodyCenterY = ty + tileH * 0.66;
+      if (artistImg) {
+        const avSize = compactPost ? 48 : 58;
+        const avX = tx + 28;
+        const avY = bodyCenterY - avSize / 2;
+        drawCoverImage(ctx, artistImg, avX, avY, avSize, avSize, avSize / 2, 0.2);
+        ctx.beginPath();
+        ctx.arc(avX + avSize / 2, avY + avSize / 2, avSize / 2, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        textX = avX + avSize + 16;
+      }
+      const availW = tx + tileW - 24 - textX;
+      ctx.font = `800 ${compactPost ? 24 : 29}px ${FONT_STACK}`;
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(truncateLine(ctx, a.name, availW), textX, bodyCenterY + 2);
+
+      if (a.countText) {
+        ctx.font = `600 ${compactPost ? 17 : 20}px ${FONT_STACK}`;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+        ctx.textBaseline = 'top';
+        ctx.fillText(truncateLine(ctx, a.countText, availW), textX, bodyCenterY + 6);
+      }
+    } else {
+      let numSize = hasTopArtist
+        ? compactPost
+          ? 44
+          : isStory
+          ? 60
+          : 52
+        : tile.star
+        ? isStory
+          ? 44
+          : 40
+        : isStory
+        ? 60
+        : 50;
+
+      const starReserve = tile.star ? (hasTopArtist ? 44 : 38) : 0;
+      const maxValW = tileW - leftPad * 2 - starReserve;
+      ctx.font = `800 ${numSize}px ${FONT_STACK}`;
+      while (numSize > 28 && ctx.measureText(tile.value).width > maxValW) {
+        numSize -= 2;
+        ctx.font = `800 ${numSize}px ${FONT_STACK}`;
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'top';
+      let valX = tx + leftPad;
+      const valY = ty + (compactPost ? 50 : tileH - numSize - (isStory ? 30 : 24));
+      if (tile.star) {
+        const starR = hasTopArtist ? 17 : 15;
+        drawStar(ctx, valX + starR, valY + numSize * 0.48, starR, starR * 0.45, '#fbbf24');
+        valX += starReserve;
+      }
+      ctx.fillText(tile.value, valX, valY);
+    }
+    ctx.restore();
+  });
+
+  const rows = Math.ceil(tiles.length / cols);
+  const afterGridY = gridY + tileH * rows + gap * (rows - 1);
+
+  // Helper to draw the Top 3 Posters Shelf at custom vertical position & poster width
+  const drawTopWorksShelf = (topY, posterW, showTitles = true) => {
+    if (worksToShow.length === 0) return topY;
+    ctx.save();
+    ctx.font = `700 ${compactPost ? 18 : 20}px ${FONT_STACK}`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText((labels.topWorks || 'MES COUPS DE CŒUR').toUpperCase(), padX, topY);
+    ctx.restore();
+
+    const shelfY = topY + (compactPost ? 28 : 38);
+    const posterGap = compactPost ? 28 : 34;
+    const posterH = Math.round(posterW * 1.5);
+    const totalShelfW = worksToShow.length * posterW + (worksToShow.length - 1) * posterGap;
+    const startX = (w - totalShelfW) / 2;
+
+    worksToShow.forEach((work, idx) => {
+      const px = startX + idx * (posterW + posterGap);
+      const img = posterImgs[idx];
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 12;
+      roundRectPath(ctx, px, shelfY, posterW, posterH, 18);
+      ctx.fillStyle = '#1b1d28';
+      ctx.fill();
+      ctx.restore();
+
+      if (img) {
+        drawCoverImage(ctx, img, px, shelfY, posterW, posterH, 18, 0.3);
+      }
+
+      ctx.save();
+      roundRectPath(ctx, px, shelfY, posterW, posterH, 18);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+
+      if (work.rating > 0) {
+        const pillH = compactPost ? 30 : 36;
+        drawPill(ctx, `★ ${work.rating}/10`, px + 10, shelfY + posterH - pillH - 10, {
+          font: `800 ${compactPost ? 16 : 19}px ${FONT_STACK}`,
+          paddingX: compactPost ? 12 : 14,
+          height: pillH,
+          bg: 'rgba(10, 11, 18, 0.86)',
+          border: 'rgba(251, 191, 36, 0.55)',
+          color: '#fde68a'
+        });
+      }
+
+      if (showTitles) {
+        ctx.save();
+        ctx.font = `700 ${compactPost ? 17 : 20}px ${FONT_STACK}`;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(truncateLine(ctx, work.title, posterW + 14), px + posterW / 2, shelfY + posterH + 10);
+        ctx.restore();
+      }
+    });
+
+    return shelfY + posterH + (showTitles ? (compactPost ? 36 : 46) : 12);
+  };
+
+  // Helper to draw both annual charts side-by-side on the same horizontal row (12-bar Monthly left, 10-bar Ratings right)
+  const drawAnnualDualCharts = (chartY, chartH) => {
+    const sideGap = 20;
+    const leftW = 496; // Proportional 12:10 split so bars in both charts share identical crisp width
+    const rightW = contentW - leftW - sideGap;
+
+    drawBarChartCard(
+      ctx,
+      padX,
+      chartY,
+      leftW,
+      chartH,
+      labels.monthlyChart || 'VISIONNAGES PAR MOIS',
+      monthlyDistribution,
+      palette,
+      'activity',
+      true
+    );
+
+    drawBarChartCard(
+      ctx,
+      padX + leftW + sideGap,
+      chartY,
+      rightW,
+      chartH,
+      labels.ratingsChart || 'RÉPARTITION DES NOTES',
+      ratingDistribution,
+      palette,
+      'rating',
+      true
+    );
+  };
+
+  const footerLimitY = isStory ? h - 134 : h - 114;
+
+  if (isAnnual) {
+    // --- ANNUAL RECAP: BOTH CHARTS SIDE-BY-SIDE ON THE SAME ROW (Story & Post) ---
+    if (isStory) {
+      let nextY = afterGridY + (hasTopArtist ? 36 : 46);
+      if (worksToShow.length > 0) {
+        const posterW = hasTopArtist ? 224 : 256;
+        nextY = drawTopWorksShelf(nextY, posterW, true) + (hasTopArtist ? 24 : 36);
+      } else {
+        nextY += 16;
+      }
+      const availH = footerLimitY - nextY;
+      const chartH = Math.min(340, Math.max(220, availH));
+      const chartY = nextY + Math.max(0, Math.floor((availH - chartH) / 2));
+      drawAnnualDualCharts(chartY, chartH);
+    } else {
+      let nextY = afterGridY + (compactPost ? 18 : 28);
+      if (worksToShow.length > 0) {
+        const posterW = compactPost ? 132 : 156;
+        nextY = drawTopWorksShelf(nextY, posterW, true) + (compactPost ? 12 : 18);
+      }
+      const availH = footerLimitY - nextY;
+      const chartH = Math.min(320, Math.max(200, availH));
+      const chartY = nextY + Math.max(0, Math.floor((availH - chartH) / 2));
+      drawAnnualDualCharts(chartY, chartH);
+    }
+  } else {
+    // --- ALL TIME OR MONTHLY RECAP ---
+    const hasRatings = ratingDistribution.some(r => r.count > 0);
+    if (isStory) {
+      const posterW = hasTopArtist ? 226 : 256;
+      const shelfEndY = drawTopWorksShelf(afterGridY + (hasTopArtist ? 36 : 46), posterW, true);
+      if (hasRatings) {
+        const chartTop = worksToShow.length > 0 ? shelfEndY + (hasTopArtist ? 24 : 36) : afterGridY + 48;
+        const availH = footerLimitY - chartTop;
+        const chartH = Math.min(320, Math.max(210, availH));
+        const chartY = chartTop + Math.max(0, Math.floor((availH - chartH) / 2));
+        drawBarChartCard(
+          ctx,
+          padX,
+          chartY,
+          contentW,
+          chartH,
+          labels.ratingsChart || 'RÉPARTITION DES NOTES',
+          ratingDistribution,
+          palette,
+          'rating',
+          false
+        );
+      }
+    } else if (worksToShow.length > 0) {
+      if (!hasTopArtist && hasRatings) {
+        // 1x3 KPI row frees enough vertical space on Post to show both posters and rating chart cleanly
+        const shelfEndY = drawTopWorksShelf(afterGridY + 26, 146, true);
+        const chartTop = shelfEndY + 18;
+        const chartH = Math.max(200, footerLimitY - chartTop);
+        drawBarChartCard(
+          ctx,
+          padX,
+          chartTop,
+          contentW,
+          chartH,
+          labels.ratingsChart || 'RÉPARTITION DES NOTES',
+          ratingDistribution,
+          palette,
+          'rating',
+          false
+        );
+      } else {
+        const posterW = hasTopArtist ? 190 : 224;
+        const topOffset = hasTopArtist ? 26 : 48;
+        drawTopWorksShelf(afterGridY + topOffset, posterW, true);
+      }
+    } else if (hasRatings) {
+      const chartY = afterGridY + 32;
+      const chartH = Math.min(320, footerLimitY - chartY);
+      drawBarChartCard(
+        ctx,
+        padX,
+        chartY,
+        contentW,
+        chartH,
+        labels.ratingsChart || 'RÉPARTITION DES NOTES',
+        ratingDistribution,
+        palette,
+        'rating',
+        false
+      );
+    }
+  }
+
+  drawFooter(ctx, w, h, labels.footerTagline || '', isStory);
+
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png', 1));
+  return { canvas, blob, dataUrl: canvas.toDataURL('image/png') };
+}
+
+/**
+ * Renders a branded HD PNG rating / review card for a movie or series.
+ */
+export async function renderMediaShareCard(options) {
+  const {
+    format = 'story', // 'story' (1080x1920) | 'post' (1080x1350)
+    theme = 'backdrop', // 'backdrop' | 'mymovies' | 'holiday'
+    title = '',
+    mediaBadge = 'FILM',
+    metaLine = '',
+    posterPath = '',
+    backdropPath = '',
+    tmdbRating = 0,
+    userPseudo = '',
+    userRating = 0,
+    userStatusLabel = '',
+    userComment = '',
+    watchedLabel = '',
+    includeComment = true,
+    includeDate = true,
+    labels = {}
+  } = options;
+
+  const isStory = format === 'story';
+  const w = 1080;
+  const h = isStory ? 1920 : 1350;
+  const padX = 72;
+  const contentW = w - padX * 2;
+  const palette = PALETTES[theme] || PALETTES.backdrop;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  const [logoImg, posterImg, backdropImg] = await Promise.all([
+    loadLogo(),
+    loadTmdbImage(posterPath, 'w500'),
+    loadTmdbImage(backdropPath || posterPath, 'w780')
+  ]);
+
+  drawBackground(ctx, w, h, theme, backdropImg);
+  drawHeader(ctx, w, logoImg, mediaBadge, palette, isStory);
+
+  const effectiveComment = includeComment && userComment ? userComment.trim() : '';
+  const effectiveDate = includeDate && watchedLabel ? watchedLabel.trim() : '';
+
+  if (isStory) {
+    // --- STORY 9:16 LAYOUT ---
+    const posterW = 420;
+    const posterH = 630;
+    const posterX = (w - posterW) / 2;
+    const posterY = 196;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+    ctx.shadowBlur = 50;
+    ctx.shadowOffsetY = 24;
+    roundRectPath(ctx, posterX, posterY, posterW, posterH, 28);
+    ctx.fillStyle = '#181a24';
+    ctx.fill();
+    ctx.restore();
+
+    if (posterImg) {
+      drawCoverImage(ctx, posterImg, posterX, posterY, posterW, posterH, 28, 0.3);
+    }
+
+    ctx.save();
+    roundRectPath(ctx, posterX, posterY, posterW, posterH, 28);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    const titleSize = title.length > 28 ? 48 : 58;
+    ctx.font = `900 ${titleSize}px ${FONT_STACK}`;
+    const titleLines = wrapText(ctx, title, contentW, 2);
+    const titleLineH = titleSize + 10;
+    let cursorY = posterY + posterH + 46;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    titleLines.forEach(line => {
+      ctx.fillText(line, w / 2, cursorY);
+      cursorY += titleLineH;
+    });
+
+    if (metaLine) {
+      cursorY += 10;
+      ctx.font = `600 26px ${FONT_STACK}`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+      ctx.fillText(truncateLine(ctx, metaLine, contentW), w / 2, cursorY);
+      cursorY += 42;
+    }
+    ctx.restore();
+
+    const availTop = cursorY + 30;
+    const availBottom = h - 142;
+    const cardH = Math.min(availBottom - availTop, effectiveComment ? 600 : 420);
+    const cardY = availTop + Math.max(0, (availBottom - availTop - cardH) / 2);
+
+    drawVerdictCard(ctx, padX, cardY, contentW, cardH, palette, {
+      userPseudo,
+      userRating,
+      userStatusLabel,
+      tmdbRating,
+      comment: effectiveComment,
+      watchedLabel: effectiveDate,
+      labels,
+      maxCommentLines: 5,
+      isCompact: false
+    });
+  } else {
+    // --- POST / DM 4:5 MAGAZINE LAYOUT ---
+    const posterW = 316;
+    const posterH = 474;
+    const posterX = padX;
+    const posterY = 158;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+    ctx.shadowBlur = 40;
+    ctx.shadowOffsetY = 20;
+    roundRectPath(ctx, posterX, posterY, posterW, posterH, 26);
+    ctx.fillStyle = '#181a24';
+    ctx.fill();
+    ctx.restore();
+
+    if (posterImg) {
+      drawCoverImage(ctx, posterImg, posterX, posterY, posterW, posterH, 26, 0.3);
+    }
+
+    ctx.save();
+    roundRectPath(ctx, posterX, posterY, posterW, posterH, 26);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    const infoX = posterX + posterW + 44;
+    const infoW = w - padX - infoX;
+    let infoY = posterY + 24;
+
+    ctx.save();
+    const titleSize = title.length > 26 ? 44 : 54;
+    ctx.font = `900 ${titleSize}px ${FONT_STACK}`;
+    const titleLines = wrapText(ctx, title, infoW, 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    titleLines.forEach(line => {
+      ctx.fillText(line, infoX, infoY);
+      infoY += titleSize + 10;
+    });
+
+    if (metaLine) {
+      infoY += 14;
+      ctx.font = `600 25px ${FONT_STACK}`;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      const metaLines = wrapText(ctx, metaLine, infoW, 2);
+      metaLines.forEach(line => {
+        ctx.fillText(line, infoX, infoY);
+        infoY += 34;
+      });
+    }
+
+    infoY += 20;
+    if (tmdbRating > 0) {
+      drawPill(ctx, `★ ${tmdbRating.toFixed(1).replace('.', ',')}/10 TMDB`, infoX, infoY, {
+        font: `700 21px ${FONT_STACK}`,
+        paddingX: 20,
+        height: 44,
+        bg: 'rgba(251, 191, 36, 0.16)',
+        border: 'rgba(251, 191, 36, 0.42)',
+        color: '#fde68a'
+      });
+      infoY += 60;
+    }
+
+    if (effectiveDate) {
+      drawPill(ctx, effectiveDate, infoX, infoY, {
+        font: `600 20px ${FONT_STACK}`,
+        paddingX: 20,
+        height: 42,
+        bg: 'rgba(255, 255, 255, 0.09)',
+        border: 'rgba(255, 255, 255, 0.16)',
+        color: 'rgba(255, 255, 255, 0.88)'
+      });
+    }
+    ctx.restore();
+
+    const cardY = posterY + posterH + 40;
+    const cardH = h - 122 - cardY;
+    drawVerdictCard(ctx, padX, cardY, contentW, cardH, palette, {
+      userPseudo,
+      userRating,
+      userStatusLabel,
+      tmdbRating,
+      comment: effectiveComment,
+      watchedLabel: '',
+      labels,
+      maxCommentLines: 4,
+      isCompact: true
+    });
+  }
+
+  const footerRight = userPseudo
+    ? (labels.sharedBy || `Partagé par ${userPseudo}`).replace('{pseudo}', userPseudo).trim()
+    : labels.footerTagline || '';
+  drawFooter(ctx, w, h, footerRight, isStory);
+
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png', 1));
+  return { canvas, blob, dataUrl: canvas.toDataURL('image/png') };
+}
+
+function drawVerdictCard(ctx, x, y, w, h, palette, data) {
+  drawGlassCard(ctx, x, y, w, h, 34, palette, true);
+
+  const cx = x + w / 2;
+  const hasUserRating = data.userRating > 0;
+  const hasComment = Boolean(data.comment);
+  const hasPseudo = Boolean(data.userPseudo);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+
+  const headerBadgeH = hasPseudo ? 52 : 30;
+  const scoreBlockH = hasUserRating ? (data.isCompact ? 152 : 176) : 106;
+  let commentLines = [];
+  const commentFontSize = data.isCompact ? 26 : 29;
+  const commentLineH = commentFontSize + 13;
+  if (hasComment) {
+    ctx.font = `italic 500 ${commentFontSize}px ${FONT_STACK}`;
+    commentLines = wrapText(ctx, `« ${data.comment} »`, w - 110, data.maxCommentLines);
+  }
+  const commentH = commentLines.length > 0 ? commentLines.length * commentLineH + 26 : 0;
+  const dateH = data.watchedLabel ? 62 : 0;
+
+  const totalInnerH = headerBadgeH + 22 + scoreBlockH + commentH + dateH;
+  let cy = y + Math.max(28, (h - totalInnerH) / 2);
+
+  // Clear Author Attribution Pill ("Note de Charles" with monogram avatar)
+  if (hasPseudo) {
+    const pillLabel = hasUserRating
+      ? (data.labels.ratedBy || `Note de ${data.userPseudo}`).replace('{pseudo}', data.userPseudo).trim()
+      : (data.labels.sharedBy || `Partagé par ${data.userPseudo}`).replace('{pseudo}', data.userPseudo).trim();
+    drawAuthorPill(ctx, cx, cy, pillLabel, data.userPseudo, palette);
+    cy += headerBadgeH + 22;
+  } else {
+    const eyebrowText = hasUserRating
+      ? data.labels.myRating || 'MA NOTE'
+      : data.userStatusLabel
+      ? data.labels.myStatus || 'MON SUIVI'
+      : data.labels.tmdbScore || 'NOTE TMDB';
+    ctx.font = `700 22px ${FONT_STACK}`;
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(eyebrowText.toUpperCase(), cx, cy);
+    cy += headerBadgeH + 18;
+  }
+
+  // Score + Stars OR Status Pill
+  if (hasUserRating) {
+    const scoreStr = String(data.userRating);
+    const bigSize = data.isCompact ? 84 : 102;
+    ctx.font = `900 ${bigSize}px ${FONT_STACK}`;
+    const scoreW = ctx.measureText(scoreStr).width;
+    ctx.font = `700 ${data.isCompact ? 40 : 46}px ${FONT_STACK}`;
+    const denomW = ctx.measureText('/10').width;
+    const totalScoreW = scoreW + 8 + denomW;
+    const startX = cx - totalScoreW / 2;
+
+    ctx.textAlign = 'left';
+    ctx.font = `900 ${bigSize}px ${FONT_STACK}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(scoreStr, startX, cy);
+
+    ctx.font = `700 ${data.isCompact ? 40 : 46}px ${FONT_STACK}`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+    ctx.fillText('/10', startX + scoreW + 8, cy + (data.isCompact ? 34 : 44));
+
+    const starStep = 44;
+    const starsW = 9 * starStep;
+    const starStartX = cx - starsW / 2;
+    const starY = cy + bigSize + (data.isCompact ? 26 : 32);
+    for (let i = 1; i <= 10; i++) {
+      const filled = i <= data.userRating;
+      drawStar(
+        ctx,
+        starStartX + (i - 1) * starStep,
+        starY,
+        16,
+        7.5,
+        filled ? '#fbbf24' : 'rgba(255, 255, 255, 0.14)'
+      );
+    }
+    cy += scoreBlockH;
+  } else if (data.userStatusLabel) {
+    drawPill(ctx, data.userStatusLabel, cx, cy + 14, {
+      font: `800 32px ${FONT_STACK}`,
+      paddingX: 36,
+      height: 66,
+      bg: palette.pillBg,
+      border: palette.pillBorder,
+      color: '#ffffff',
+      align: 'center'
+    });
+    cy += scoreBlockH;
+  } else if (data.tmdbRating > 0) {
+    const scoreStr = data.tmdbRating.toFixed(1).replace('.', ',');
+    ctx.textAlign = 'center';
+    ctx.font = `900 84px ${FONT_STACK}`;
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText(`★ ${scoreStr}/10`, cx, cy + 8);
+    cy += scoreBlockH;
+  }
+
+  // Review Comment Quote
+  if (commentLines.length > 0) {
+    cy += 16;
+    ctx.textAlign = 'center';
+    ctx.font = `italic 500 ${commentFontSize}px ${FONT_STACK}`;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    commentLines.forEach(line => {
+      ctx.fillText(line, cx, cy);
+      cy += commentLineH;
+    });
+  }
+
+  // Watched Date Pill (Story layout)
+  if (data.watchedLabel) {
+    cy += 20;
+    drawPill(ctx, data.watchedLabel, cx, cy, {
+      font: `600 22px ${FONT_STACK}`,
+      paddingX: 24,
+      height: 44,
+      bg: 'rgba(255, 255, 255, 0.09)',
+      border: 'rgba(255, 255, 255, 0.16)',
+      color: 'rgba(255, 255, 255, 0.85)',
+      align: 'center'
+    });
+  }
+
+  ctx.restore();
+}

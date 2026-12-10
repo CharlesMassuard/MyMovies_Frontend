@@ -7,10 +7,12 @@ import { getApiErrorMessage } from '../utils/apiError';
 import router from '../router';
 import i18n from '../i18n';
 import SantaHat from '../components/SantaHat.vue';
+import ShareCardDialog from '../components/ShareCardDialog.vue';
 import { isHolidayActive } from '../utils/holidayTheme';
 
 const authStore = useAuthStore();
 const { t, locale } = useI18n();
+const dialogShareStats = ref(false);
 
 // Detailed User Stats
 const statsLoading = ref(true);
@@ -237,6 +239,13 @@ const visualStats = computed(() => {
   };
 });
 
+const shareStatsData = computed(() => ({
+  pseudo: authStore.user?.pseudo || '',
+  userMovies: userMovies.value,
+  userSeries: userSeries.value,
+  favoriteArtistsCount: favoritePeople.value.length
+}));
+
 onMounted(fetchStats);
 
 const formatDate = (dateString) => {
@@ -461,10 +470,25 @@ const closeDialogs = () => {
     </div>
 
     <!-- Watch Time Stats (Total, Month, Year) -->
-    <h2 class="text-h6 font-weight-bold mb-4 d-flex align-center ga-2">
-      <v-icon color="#8C52FF" size="22">mdi-chart-bar</v-icon>
-      {{ $t('profile.statsTitle') }}
-    </h2>
+    <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+      <h2 class="text-h6 font-weight-bold d-flex align-center ga-2 mb-0">
+        <v-icon color="#8C52FF" size="22">mdi-chart-bar</v-icon>
+        {{ $t('profile.statsTitle') }}
+      </h2>
+
+      <v-btn
+        v-if="!statsLoading"
+        color="#8C52FF"
+        variant="tonal"
+        rounded="pill"
+        size="small"
+        prepend-icon="mdi-share-variant-outline"
+        class="text-none font-weight-semibold px-4"
+        @click="dialogShareStats = true"
+      >
+        {{ $t('share.shareMyStats') }}
+      </v-btn>
+    </div>
 
     <v-row class="mb-4" dense>
       <v-col cols="12" sm="4">
@@ -925,6 +949,12 @@ const closeDialogs = () => {
       </v-card>
     </v-dialog>
   </v-container>
+
+  <ShareCardDialog
+    v-model="dialogShareStats"
+    mode="stats"
+    :stats-data="shareStatsData"
+  />
 
   <v-snackbar v-model="snackbar" timeout="3000" color="success" variant="flat" rounded="pill">
     {{ snackbarText }}

@@ -344,25 +344,34 @@ body {
 :root[data-holiday='true'] .calendar-grid-card,
 :root[data-holiday='true'] .calendar-empty-card,
 :root[data-holiday='true'] .auth-card,
-:root[data-holiday='true'] .auth-dialog-card {
+:root[data-holiday='true'] .auth-dialog-card,
+:root[data-holiday='true'] .share-dialog-card {
   border-color: rgba(245, 158, 11, 0.18) !important;
 }
 
-:root[data-holiday='true'] .auth-mode-tab-active {
+:root[data-holiday='true'] .auth-mode-tab-active,
+:root[data-holiday='true'] .seg-opt-active {
   background: #b91c1c !important;
   color: #ffffff !important;
   box-shadow: 0 4px 12px rgba(185, 28, 28, 0.38) !important;
 }
 
+:root[data-holiday='true'] .theme-chip-active {
+  border-color: #dc2626 !important;
+  background: rgba(220, 38, 38, 0.16) !important;
+}
+
 :root[data-holiday='true'] .auth-emblem,
-:root[data-holiday='true'] .auth-dialog-emblem {
+:root[data-holiday='true'] .auth-dialog-emblem,
+:root[data-holiday='true'] .share-icon-badge {
   background: rgba(220, 38, 38, 0.16) !important;
   border-color: rgba(220, 38, 38, 0.35) !important;
   color: #fca5a5 !important;
 }
 
 :root[data-theme='light'][data-holiday='true'] .auth-emblem,
-:root[data-theme='light'][data-holiday='true'] .auth-dialog-emblem {
+:root[data-theme='light'][data-holiday='true'] .auth-dialog-emblem,
+:root[data-theme='light'][data-holiday='true'] .share-icon-badge {
   background: rgba(185, 28, 28, 0.1) !important;
   color: #b91c1c !important;
 }

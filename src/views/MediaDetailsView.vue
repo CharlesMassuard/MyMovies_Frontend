@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { useMediaDetails } from '../composables/useMediaDetails';
+import { useAuthStore } from '../stores/auth';
 import { updatePageMeta } from '../utils/seo';
 
 // Modales
@@ -12,6 +13,7 @@ import DateDialog from '../components/DateDialog.vue';
 import RatingDialog from '../components/RatingDialog.vue';
 import TrailerDialog from '../components/TrailerDialog.vue';
 import WatchHistoryDialog from '../components/WatchHistoryDialog.vue';
+import ShareCardDialog from '../components/ShareCardDialog.vue';
 
 // Composants Media partagés
 import MediaSkeletonLoader from '../components/MediaSkeletonLoader.vue';
@@ -36,6 +38,8 @@ const props = defineProps({
 
 const route = useRoute();
 const { t } = useI18n();
+const authStore = useAuthStore();
+const dialogShareMedia = ref(false);
 
 const mediaTypeRef = computed(() => props.mediaType);
 const mediaId = computed(() => route.params.id);
@@ -178,6 +182,37 @@ watch([mediaId, mediaTypeRef], () => {
   activeSection.value = 'overview';
 });
 
+const shareMediaData = computed(() => {
+  const parts = [];
+  if (isMovie.value && runtimeFormatted.value) {
+    parts.push(runtimeFormatted.value);
+  } else if (!isMovie.value && details.value.number_of_seasons) {
+    parts.push(`${details.value.number_of_seasons} ${t('media.seasons', details.value.number_of_seasons)}`);
+  }
+  if (allGenres.value) parts.push(allGenres.value);
+
+  const watchedLabel =
+    statusUserMedia.value === 'WATCHED'
+      ? textButtonStatus.value?.WATCHED?.text || ''
+      : '';
+
+  return {
+    title: title.value || '',
+    mediaType: props.mediaType,
+    year: periodYears.value || '',
+    metaLine: parts.join(' · '),
+    posterPath: details.value.poster_path || '',
+    backdropPath: details.value.backdrop_path || '',
+    tmdbRating: details.value.vote_average || 0,
+    userPseudo: authStore.isAuthenticated ? authStore.user?.pseudo || '' : '',
+    userStatus: statusUserMedia.value,
+    userRating: userRating.value || 0,
+    userComment: userComment.value || '',
+    watchedLabel,
+    shareUrl: typeof window !== 'undefined' ? window.location.href : ''
+  };
+});
+
 onMounted(resetAndLoad);
 
 onUnmounted(() => {
@@ -225,6 +260,7 @@ onUnmounted(() => {
         "
         @open-trailer="openTrailerModal()"
         @watched-latest="markLatestEpisodeWatched"
+        @open-share="dialogShareMedia = true"
       />
 
       <!-- Sticky Anchor Navigation Bar -->
@@ -273,16 +309,28 @@ onUnmounted(() => {
                   {{ userRating }} / 10
                 </span>
               </div>
-              <v-btn
-                variant="text"
-                size="small"
-                color="#8C52FF"
-                class="text-none font-weight-semibold"
-                prepend-icon="mdi-pencil-outline"
-                @click="dialogNote = true"
-              >
-                {{ $t('profile.editBtn') }}
-              </v-btn>
+              <div class="d-flex align-center ga-1">
+                <v-btn
+                  variant="text"
+                  size="small"
+                  color="#8C52FF"
+                  class="text-none font-weight-semibold"
+                  prepend-icon="mdi-share-variant-outline"
+                  @click="dialogShareMedia = true"
+                >
+                  {{ $t('common.share') }}
+                </v-btn>
+                <v-btn
+                  variant="text"
+                  size="small"
+                  color="#8C52FF"
+                  class="text-none font-weight-semibold"
+                  prepend-icon="mdi-pencil-outline"
+                  @click="dialogNote = true"
+                >
+                  {{ $t('profile.editBtn') }}
+                </v-btn>
+              </div>
             </div>
             <p v-if="userComment" class="text-body-2 opacity-85 mb-0 review-comment">
               « {{ userComment }} »
@@ -414,6 +462,11 @@ onUnmounted(() => {
     :mediaType="mediaType"
     :defaultTab="historyTab"
     @history-updated="fetchStatusUserMedia"
+  />
+  <ShareCardDialog
+    v-model="dialogShareMedia"
+    mode="media"
+    :media-data="shareMediaData"
   />
 </template>
 

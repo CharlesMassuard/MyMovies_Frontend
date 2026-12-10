@@ -1,5 +1,4 @@
 <script setup>
-import { ref } from 'vue';
 import { isHolidayActive } from '../../utils/holidayTheme';
 
 defineProps({
@@ -29,23 +28,7 @@ defineProps({
   hasNewEpisodeToCatchUp: { type: Boolean, default: false }
 });
 
-defineEmits(['main-click', 'update-status', 'open-rating', 'open-trailer', 'watched-latest']);
-
-const copied = ref(false);
-
-const shareLink = async () => {
-  try {
-    if (navigator.share) {
-      await navigator.share({ url: window.location.href });
-    } else {
-      await navigator.clipboard.writeText(window.location.href);
-      copied.value = true;
-      setTimeout(() => (copied.value = false), 2200);
-    }
-  } catch {
-    // User cancelled share dialog
-  }
-};
+defineEmits(['main-click', 'update-status', 'open-rating', 'open-trailer', 'watched-latest', 'open-share']);
 </script>
 
 <template>
@@ -263,10 +246,10 @@ const shareLink = async () => {
             rounded="lg"
             height="46"
             class="px-4 font-weight-semibold text-none hero-glass-btn"
-            @click="shareLink"
+            @click="$emit('open-share')"
           >
-            <v-icon start size="19">{{ copied ? 'mdi-check' : 'mdi-share-variant-outline' }}</v-icon>
-            <span>{{ copied ? $t('common.linkCopied') : $t('common.share') }}</span>
+            <v-icon start size="19">mdi-share-variant-outline</v-icon>
+            <span>{{ $t('common.share') }}</span>
           </v-btn>
         </div>
       </div>

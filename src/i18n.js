@@ -214,6 +214,35 @@ const messages = {
       explore: 'Explorer le catalogue',
       back: 'Page précédente'
     },
+    share: {
+      shareMyStats: 'Partager mes stats',
+      statsModalTitle: 'Partager mon récap MyMovies',
+      mediaModalTitle: 'Partager cette œuvre',
+      previewAlt: 'Aperçu de la carte à partager',
+      formatLabel: 'Format',
+      periodLabel: 'Période',
+      styleLabel: 'Style visuel',
+      periodAll: 'Tout temps',
+      periodAllBadge: 'Bilan global',
+      recapLabel: 'Bilan',
+      themeBackdrop: 'Affiche',
+      includeComment: 'Afficher mon commentaire',
+      includeDate: 'Afficher la date de visionnage',
+      shareImage: 'Partager l’image',
+      downloadPng: 'Télécharger en PNG',
+      copyImage: 'Copier l’image',
+      imageCopied: 'Image copiée !',
+      copyLink: 'Copier le lien',
+      statsHeadlineUser: 'Le récap de {pseudo}',
+      statsHeadlineDefault: 'Mon récap MyMovies',
+      topWorksTitle: 'Mes coups de cœur',
+      topArtistLabel: 'Artiste le plus vu',
+      worksCount: 'œuvre | œuvres',
+      ratedBy: 'Note de {pseudo}',
+      sharedBy: 'Partagé par {pseudo}',
+      myStatus: 'Mon suivi',
+      footerTagline: 'Suivez vos films & séries'
+    },
     errors: { generic: 'Une erreur est survenue', load: 'Impossible de charger les données.' },
     maintenance: { title: 'De retour très vite !', message: 'MyMovies est actuellement en cours de maintenance. Nous mettons à jour notre infrastructure pour vous offrir une expérience encore plus fluide et de nouvelles fonctionnalités. Merci de votre patience !', checkStatus: 'Vérifier le statut' }
   },
@@ -243,6 +272,7 @@ const messages = {
     legal: { title: 'Legal notice', legalInfo: 'Legal information', websiteName: 'Website name', owner: 'Owner / Publisher', contact: 'Contact', hosting: 'Hosting', frontendHosting: 'Frontend hosting', backendHosting: 'API and database hosting', backendText: 'The Spring Boot backend infrastructure and PostgreSQL database are hosted on Oracle Cloud Infrastructure (Oracle Free Tier).', domain: 'Domain name', domainText: 'The domain name "mymovies.charlesmassuard.com" is registered with OVHcloud.', intellectual: 'Intellectual property and third-party APIs', movieDatabase: 'Movie & TV database', intellectualText: 'This website is governed by French and international copyright and intellectual property law.', tmdbText: 'This product uses the TMDB API (The Movie Database) to retrieve metadata, posters and images for movies, series and cast/crew personalities. MyMovies is not endorsed or certified by TMDB. All images, titles and metadata belong to their respective owners and TMDB.', liability: 'Limitation of liability', liabilityText: 'Charles MASSUARD makes every effort to ensure the accuracy of the information. However, MyMovies relies on the external TMDB API and cannot guarantee the absolute accuracy or completeness of the displayed movie data.' },
     privacy: { title: 'Privacy policy', intro: 'Introduction', introText: 'This Privacy Policy describes how MyMovies collects, uses and protects your personal information on mymovies.charlesmassuard.com. We are committed to complying with the General Data Protection Regulation (GDPR).', collected: 'Data we collect', collectedText: 'We collect the following data and store it in our secure database (PostgreSQL):', identity: 'Identification data', identityText: 'Username, email address, password (strictly encrypted and unreadable).', movieData: 'Library and activity data', movieDataText: 'Your tracked movies and series (status, ratings, reviews, watch dates and rewatch history), your watched episode progress, your favorite people (actors, directors), as well as the read/dismissed state of your notifications.', technical: 'Technical data', technicalText: 'IP address and browser type for API security.', thirdParty: 'Third-party services (TMDB, OVHcloud, YouTube)', thirdPartyText: 'MyMovies uses The Movie Database (TMDB) API to display the catalog of movies, series and personalities. Requests to TMDB are proxied through our backend server: no personal data (email, password, name or IP address) is transmitted to TMDB. Password reset emails are sent via OVHcloud’s secure SMTP server. Finally, playing a trailer embeds a YouTube (Google) player only when you manually open a video.', usage: 'How we use your data', usageIntro: 'We use the collected data exclusively to:', usageAccount: 'Manage your user account (sign-up and login).', usagePreferences: 'Persist and restore your movie preferences through our Spring Boot backend API.', usageSecurity: 'Ensure the security of your sessions (e.g. token authentication).', storage: 'Data storage and security', storageText: 'Your data is stored on our backend servers, managed by the MyMovies API. We use advanced measures (Spring Security and password hashing) to protect your data against unauthorized access. Communications with our server use HTTPS.', cookies: 'Local storage, PWA and sessions', cookiesText: 'MyMovies does not use any advertising cookies or third-party trackers. The application relies solely on your browser’s local storage (localStorage) to store authentication tokens (access and refresh JWTs), preferences (language, theme, watchlist visibility) and recent searches, along with a Service Worker (PWA) for technical interface caching.', rights: 'Your rights (GDPR)', rightsIntro: 'You have the following rights regarding your personal data:', access: 'Right of access and portability', accessText: 'Request a copy of your account data.', correction: 'Right to rectification', correctionText: 'Correct any inaccurate information.', deletion: 'Right to erasure', deletionText: 'Permanently delete your account and all associated data directly from the Settings page, or upon request by email.', contactText: 'To exercise these rights, contact us at charles{\'@\'}charlesmassuard.com.' },
     notFound: { eyebrow: 'Error 404', title: 'Left on the cutting room floor', text: 'The page or title you are looking for could not be found or has been moved.', holidayTitle: 'This movie got lost in the snow…', holidayText: 'We couldn’t find this reel under the snowflakes. Head back inside to the home page or explore the catalog.', home: 'Back to home', explore: 'Explore the catalog', back: 'Previous page' },
+    share: { shareMyStats: 'Share my stats', statsModalTitle: 'Share my MyMovies recap', mediaModalTitle: 'Share this title', previewAlt: 'Share card preview', formatLabel: 'Format', periodLabel: 'Timeframe', styleLabel: 'Visual style', periodAll: 'All time', periodAllBadge: 'All-time recap', recapLabel: 'Recap', themeBackdrop: 'Poster', includeComment: 'Show my review', includeDate: 'Show watch date', shareImage: 'Share image', downloadPng: 'Download PNG', copyImage: 'Copy image', imageCopied: 'Image copied!', copyLink: 'Copy link', statsHeadlineUser: '{pseudo}’s recap', statsHeadlineDefault: 'My MyMovies recap', topWorksTitle: 'Top favorites', topArtistLabel: 'Most watched artist', worksCount: 'title | titles', ratedBy: '{pseudo}’s rating', sharedBy: 'Shared by {pseudo}', myStatus: 'My watchlist', footerTagline: 'Track your movies & series' },
     errors: { generic: 'An error occurred', load: 'Unable to load the data.' },
     maintenance: { title: 'Back soon!', message: 'MyMovies is currently undergoing maintenance. We are updating our infrastructure to provide you with an even smoother experience and new features. Thank you for your patience!', checkStatus: 'Check status' }
   }
