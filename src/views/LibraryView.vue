@@ -4,19 +4,22 @@
     import { useRouter, useRoute } from 'vue-router';
     import apiClient from '../api/client';
     import noPoster from '../assets/noPosterAvailable.webp';
+    import TopTenSection from '../components/TopTenSection.vue';
 
     const router = useRouter();
     const route = useRoute();
     const { t, locale } = useI18n();
 
     const userLibrary = ref([]);
+    const rawUserMovies = ref([]);
+    const rawUserSeries = ref([]);
     const favoritePeople = ref([]);
     const loading = ref(true);
     const removingPersonId = ref(null);
 
     const resolveInitialType = () => {
         const tab = String(route.query.tab || '').toLowerCase();
-        if (['all', 'movie', 'serie', 'people'].includes(tab)) return tab;
+        if (['all', 'movie', 'serie', 'people', 'top10'].includes(tab)) return tab;
         return 'all';
     };
 
@@ -51,8 +54,10 @@
               apiClient.get('/user/favorite-people').catch(() => ({ data: [] }))
           ]);
 
-          const movies = (moviesRes.data || []).map(item => ({ ...item, type: 'movie', data: item.movie }));
-          const series = (seriesRes.data || []).map(item => ({ ...item, type: 'serie', data: item.serie }));
+          rawUserMovies.value = moviesRes.data || [];
+          rawUserSeries.value = seriesRes.data || [];
+          const movies = rawUserMovies.value.map(item => ({ ...item, type: 'movie', data: item.movie }));
+          const series = rawUserSeries.value.map(item => ({ ...item, type: 'serie', data: item.serie }));
 
           userLibrary.value = [...movies, ...series];
           favoritePeople.value = peopleRes.data || [];
@@ -123,7 +128,7 @@
 
     // Filtrage et tri des œuvres
     const filteredLibrary = computed(() => {
-        if (currentType.value === 'people') return [];
+        if (currentType.value === 'people' || currentType.value === 'top10') return [];
         let base = [...userLibrary.value];
 
         if (currentType.value !== 'all') {
@@ -182,6 +187,7 @@
     });
 
     const displayedCount = computed(() => {
+        if (currentType.value === 'top10') return 0;
         return currentType.value === 'people' ? filteredPeople.value.length : filteredLibrary.value.length;
     });
 
@@ -254,7 +260,7 @@
         () => route.query.tab,
         (newTab) => {
             const tab = String(newTab || '').toLowerCase();
-            if (['all', 'movie', 'serie', 'people'].includes(tab) && tab !== currentType.value) {
+            if (['all', 'movie', 'serie', 'people', 'top10'].includes(tab) && tab !== currentType.value) {
                 currentType.value = tab;
             }
         }
@@ -295,6 +301,10 @@
         <v-btn value="all" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">{{ $t('library.all') }}</v-btn>
         <v-btn value="movie" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">{{ $t('library.movies') }}</v-btn>
         <v-btn value="serie" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">{{ $t('library.series') }}</v-btn>
+        <v-btn value="top10" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">
+          <v-icon start size="15">mdi-trophy-outline</v-icon>
+          Top 10
+        </v-btn>
         <v-btn value="people" class="text-none font-weight-bold flex-grow-1 px-2 px-md-5">
           <v-icon start size="15">mdi-heart-outline</v-icon>
           {{ $t('library.artists') }}
@@ -302,8 +312,17 @@
       </v-btn-toggle>
     </div>
 
+    <!-- Onglet Mes Top 10 -->
+    <template v-if="currentType === 'top10'">
+      <TopTenSection
+        :user-movies="rawUserMovies"
+        :user-series="rawUserSeries"
+        :embedded="false"
+      />
+    </template>
+
     <!-- Onglet Artistes favoris -->
-    <template v-if="currentType === 'people'">
+    <template v-else-if="currentType === 'people'">
       <div
         v-if="favoritePeople.length > 0"
         class="d-flex flex-column flex-sm-row justify-space-between align-stretch align-sm-center mb-8 px-2 ga-4"

@@ -32,6 +32,8 @@ const includeDate = ref(true);
 
 const topArtistsByPeriod = ref({ all: null, year: null, month: null });
 const topArtistsLoaded = ref(false);
+const fetchedGlobalTop = ref(null);
+const selectedWorkKeysByPeriod = ref({ year: null, month: null });
 
 const previewUrl = ref('');
 const currentBlob = ref(null);
@@ -90,6 +92,22 @@ const fetchTopArtists = async () => {
     console.error('Error loading top watched artists:', err);
   }
 };
+
+const fetchGlobalTop = async () => {
+  if (props.mode !== 'stats') return;
+  try {
+    const res = await apiClient.get('/user/tops');
+    fetchedGlobalTop.value = res.data?.global || [];
+    if (props.modelValue && period.value === 'all') renderCard();
+  } catch (err) {
+    console.error('Error loading global Top 10:', err);
+  }
+};
+
+const effectiveGlobalTop = computed(() => {
+  if (fetchedGlobalTop.value !== null) return fetchedGlobalTop.value;
+  return props.statsData?.topGlobal || [];
+});
 
 const formatDurationParts = (totalMinutes) => {
   if (!totalMinutes || totalMinutes <= 0) return { main: '0h', sub: '' };
@@ -172,6 +190,7 @@ const computedStatsPayload = computed(() => {
           ? Number((ratedEntries.reduce((s, r) => s + r, 0) / ratedEntries.length).toFixed(1))
           : Number(item.rating) || 0;
         periodWorks.push({
+          key: `movie:${item.movie.id}`,
           title: item.movie.title || '',
           posterPath: item.movie.posterUrl || '',
           rating: workRating,
@@ -208,6 +227,7 @@ const computedStatsPayload = computed(() => {
           ? Number((ratedEntries.reduce((s, r) => s + r, 0) / ratedEntries.length).toFixed(1))
           : Number(item.rating) || 0;
         periodWorks.push({
+          key: `serie:${item.serie.id}`,
           title: item.serie.title || '',
           posterPath: item.serie.posterUrl || '',
           rating: workRating,
@@ -223,10 +243,46 @@ const computedStatsPayload = computed(() => {
       ? (ratedSource.reduce((acc, i) => acc + i.rating, 0) / ratedSource.length).toFixed(1).replace('.', ',')
       : '—';
 
-  const topWorks = [...periodWorks]
+  const sortedWithPosters = [...periodWorks]
     .filter(w => w.posterPath)
-    .sort((a, b) => (b.rating - a.rating) || String(b.date).localeCompare(String(a.date)))
-    .slice(0, 3);
+    .sort((a, b) => (b.rating - a.rating) || String(b.date).localeCompare(String(a.date)));
+
+  // For month & year: detect when > 3 works tie for the top 3 slots so user can pick their favorites
+  let selectableCandidates = [];
+  if ((period.value === 'year' || period.value === 'month') && sortedWithPosters.length > 3) {
+    const cutoffRating = sortedWithPosters[2].rating;
+    const tied = cutoffRating > 0
+      ? sortedWithPosters.filter(w => w.rating >= cutoffRating)
+      : sortedWithPosters.slice(0, 12);
+    if (tied.length > 3) {
+      selectableCandidates = tied;
+    }
+  }
+
+  let topWorks;
+  let usingGlobalTop = false;
+  if (period.value === 'all' && effectiveGlobalTop.value.length > 0) {
+    usingGlobalTop = true;
+    topWorks = effectiveGlobalTop.value
+      .filter(i => i.posterPath)
+      .slice(0, 3)
+      .map(i => ({
+        title: i.title || '',
+        posterPath: i.posterPath || '',
+        rating: Number(i.rating) || 0
+      }));
+  } else if (selectableCandidates.length > 3) {
+    const customKeys = selectedWorkKeysByPeriod.value[period.value];
+    if (Array.isArray(customKeys) && customKeys.length > 0) {
+      const byKey = new Map(selectableCandidates.map(w => [w.key, w]));
+      const chosen = customKeys.map(k => byKey.get(k)).filter(Boolean).slice(0, 3);
+      topWorks = chosen.length > 0 ? chosen : selectableCandidates.slice(0, 3);
+    } else {
+      topWorks = selectableCandidates.slice(0, 3);
+    }
+  } else {
+    topWorks = sortedWithPosters.slice(0, 3);
+  }
 
   // Annual monthly watch distribution (Jan -> Dec of current year)
   const maxYearMonth = Math.max(...yearMonthCounts, 0);
@@ -294,17 +350,57 @@ const computedStatsPayload = computed(() => {
     topArtist,
     topArtistLabel: t('share.topArtistLabel'),
     topWorks,
+    selectableCandidates,
     monthlyDistribution,
     ratingDistribution,
     labels: {
       watchTime: t('profile.statsWatchTime'),
-      topWorks: t('share.topWorksTitle'),
+      topWorks: usingGlobalTop ? t('share.myTopThree') : t('share.topWorksTitle'),
       monthlyChart: t('profile.chartMonthlyTitle'),
       ratingsChart: t('profile.chartRatingsTitle'),
       footerTagline: t('share.footerTagline')
     }
   };
 });
+
+const tieCandidates = computed(() => computedStatsPayload.value.selectableCandidates || []);
+
+const activeSelectedWorkKeys = computed(() => {
+  if (period.value !== 'year' && period.value !== 'month') return [];
+  const candidates = tieCandidates.value;
+  if (candidates.length <= 3) return [];
+  const custom = selectedWorkKeysByPeriod.value[period.value];
+  const validSet = new Set(candidates.map(c => c.key));
+  if (Array.isArray(custom)) {
+    const filtered = custom.filter(k => validSet.has(k)).slice(0, 3);
+    if (filtered.length > 0) return filtered;
+  }
+  return candidates.slice(0, 3).map(c => c.key);
+});
+
+const getSelectedRank = (key) => {
+  const idx = activeSelectedWorkKeys.value.indexOf(key);
+  return idx >= 0 ? idx + 1 : 0;
+};
+
+const toggleWorkSelection = (key) => {
+  if (period.value !== 'year' && period.value !== 'month') return;
+  const current = [...activeSelectedWorkKeys.value];
+  const idx = current.indexOf(key);
+  if (idx >= 0) {
+    if (current.length <= 1) return;
+    current.splice(idx, 1);
+  } else if (current.length < 3) {
+    current.push(key);
+  } else {
+    current[2] = key;
+  }
+  selectedWorkKeysByPeriod.value = {
+    ...selectedWorkKeysByPeriod.value,
+    [period.value]: current
+  };
+  if (props.modelValue) renderCard();
+};
 
 const statusLabelMap = computed(() => ({
   WATCHED: t('common.watched'),
@@ -466,6 +562,7 @@ watch(
       includeDate.value = Boolean(props.mediaData?.watchedLabel);
       renderCard();
       fetchTopArtists();
+      fetchGlobalTop();
     }
   },
   { immediate: true }
@@ -559,6 +656,37 @@ watch([format, period, cardTheme, includeComment, includeDate], () => {
                   @click="period = opt.id"
                 >
                   {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Tie-breaker Poster Picker (Month / Year when > 3 works share top ratings) -->
+            <div v-if="mode === 'stats' && tieCandidates.length > 3">
+              <div class="d-flex align-center justify-space-between mb-2">
+                <div class="control-label">{{ $t('share.chooseTopWorks') }}</div>
+                <span class="picker-count-pill">{{ activeSelectedWorkKeys.length }}/3</span>
+              </div>
+              <div class="work-picker-strip">
+                <button
+                  v-for="work in tieCandidates"
+                  :key="work.key"
+                  type="button"
+                  class="work-pick-btn card-tooltip"
+                  :class="{ 'work-pick-selected': getSelectedRank(work.key) > 0 }"
+                  :data-tooltip="`${work.title}${work.rating > 0 ? ` (★ ${work.rating}/10)` : ''}`"
+                  @click="toggleWorkSelection(work.key)"
+                >
+                  <img
+                    :src="`https://image.tmdb.org/t/p/w185${work.posterPath}`"
+                    :alt="work.title"
+                    width="54"
+                    height="81"
+                    class="work-pick-img"
+                  />
+                  <span v-if="getSelectedRank(work.key) > 0" class="work-pick-rank">
+                    {{ getSelectedRank(work.key) }}
+                  </span>
+                  <span v-if="work.rating > 0" class="work-pick-score">★{{ work.rating }}</span>
                 </button>
               </div>
             </div>
@@ -844,6 +972,102 @@ watch([format, period, cardTheme, includeComment, includeDate], () => {
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.3);
   flex-shrink: 0;
+}
+
+.picker-count-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(140, 82, 255, 0.18);
+  color: #c4a7ff;
+}
+
+:root[data-theme='light'] .picker-count-pill {
+  background: rgba(112, 48, 240, 0.1);
+  color: #7030F0;
+}
+
+.work-picker-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px 6px;
+  scrollbar-width: thin;
+}
+
+.work-pick-btn {
+  position: relative;
+  width: 54px;
+  height: 81px;
+  padding: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0.52;
+  transition: opacity 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.work-pick-btn:hover {
+  opacity: 0.92;
+  transform: translateY(-2px);
+}
+
+.work-pick-selected {
+  opacity: 1;
+  border-color: #8C52FF;
+  box-shadow: 0 4px 12px rgba(140, 82, 255, 0.35);
+}
+
+:root[data-holiday='true'] .work-pick-selected {
+  border-color: #dc2626;
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.35);
+}
+
+.work-pick-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.work-pick-rank {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #8C52FF;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-holiday='true'] .work-pick-rank {
+  background: #dc2626;
+}
+
+.work-pick-score {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 3px;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(10, 11, 18, 0.82);
+  color: #fde68a;
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.2;
 }
 
 .options-box {

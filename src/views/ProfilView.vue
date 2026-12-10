@@ -9,6 +9,7 @@ import router from '../router';
 import i18n from '../i18n';
 import SantaHat from '../components/SantaHat.vue';
 import ShareCardDialog from '../components/ShareCardDialog.vue';
+import TopTenSection from '../components/TopTenSection.vue';
 import { isHolidayActive } from '../utils/holidayTheme';
 
 const route = useRoute();
@@ -22,6 +23,7 @@ const statsLoading = ref(true);
 const userMovies = ref([]);
 const userSeries = ref([]);
 const favoritePeople = ref([]);
+const userTops = ref({ global: [], movie: [], serie: [] });
 
 const fetchStats = async () => {
   statsLoading.value = true;
@@ -246,7 +248,8 @@ const shareStatsData = computed(() => ({
   pseudo: authStore.user?.pseudo || '',
   userMovies: userMovies.value,
   userSeries: userSeries.value,
-  favoriteArtistsCount: favoritePeople.value.length
+  favoriteArtistsCount: favoritePeople.value.length,
+  topGlobal: userTops.value.global
 }));
 
 const openShareStats = (period = 'all') => {
@@ -731,6 +734,13 @@ const closeDialogs = () => {
         </v-row>
       </v-card>
     </template>
+
+    <!-- Mes Top 10 (Global / Films / Séries) -->
+    <TopTenSection
+      :user-movies="userMovies"
+      :user-series="userSeries"
+      @tops-updated="userTops = $event"
+    />
 
     <!-- Favorite Artists -->
     <v-card class="bento-card rounded-xl pa-6 mb-8" elevation="0">
