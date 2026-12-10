@@ -181,9 +181,73 @@ watch(
   }
 );
 
+const sharePromptOpen = ref(false);
+const sharePromptRating = ref(0);
+const sharePromptPaused = ref(false);
+let sharePromptTimer = null;
+
+const clearSharePromptTimer = () => {
+  if (sharePromptTimer) {
+    clearTimeout(sharePromptTimer);
+    sharePromptTimer = null;
+  }
+};
+
+const closeSharePrompt = () => {
+  clearSharePromptTimer();
+  sharePromptOpen.value = false;
+  sharePromptPaused.value = false;
+};
+
+const startSharePromptTimer = (ms = 6500) => {
+  clearSharePromptTimer();
+  sharePromptTimer = setTimeout(() => {
+    sharePromptOpen.value = false;
+    sharePromptTimer = null;
+  }, ms);
+};
+
+const pauseSharePrompt = () => {
+  sharePromptPaused.value = true;
+  clearSharePromptTimer();
+};
+
+const resumeSharePrompt = () => {
+  sharePromptPaused.value = false;
+  if (sharePromptOpen.value) startSharePromptTimer(3000);
+};
+
 watch([mediaId, mediaTypeRef], () => {
   activeSection.value = 'overview';
+  closeSharePrompt();
 });
+
+const triggerHighRatingSharePrompt = (rating) => {
+  if (Number(rating) >= 8) {
+    sharePromptRating.value = Number(rating);
+    sharePromptPaused.value = false;
+    sharePromptOpen.value = false;
+    requestAnimationFrame(() => {
+      sharePromptOpen.value = true;
+      startSharePromptTimer(6500);
+    });
+  }
+};
+
+const handleRatingSave = async (payload) => {
+  await saveRating(payload);
+  triggerHighRatingSharePrompt(payload?.rating);
+};
+
+const handleHistoryUpdated = async (payload) => {
+  await Promise.all([fetchStatusUserMedia(), fetchRating()]);
+  triggerHighRatingSharePrompt(payload?.rating);
+};
+
+const openShareFromPrompt = () => {
+  closeSharePrompt();
+  dialogShareMedia.value = true;
+};
 
 const shareMediaData = computed(() => {
   const parts = [];
@@ -222,6 +286,7 @@ onMounted(resetAndLoad);
 
 onUnmounted(() => {
   if (observer) observer.disconnect();
+  clearSharePromptTimer();
 });
 </script>
 
@@ -457,7 +522,7 @@ onUnmounted(() => {
     :placeholder="isMovie ? $t('media.reviewMovie') : $t('media.reviewSeries')"
     :initial-rating="userRating"
     :initial-comment="userComment"
-    @save="saveRating"
+    @save="handleRatingSave"
   />
   <AuthDialog v-model="dialogAuth" :message="authMessage" />
   <TrailerDialog v-model="dialogTrailer" :videoKey="activeTrailerKey" />
@@ -466,13 +531,70 @@ onUnmounted(() => {
     :mediaId="mediaId"
     :mediaType="mediaType"
     :defaultTab="historyTab"
-    @history-updated="() => { fetchStatusUserMedia(); fetchRating(); }"
+    @history-updated="handleHistoryUpdated"
   />
   <ShareCardDialog
     v-model="dialogShareMedia"
     mode="media"
     :media-data="shareMediaData"
   />
+
+  <!-- Sleek floating share toast (rating >= 8) -->
+  <transition name="share-toast-slide">
+    <div
+      v-if="sharePromptOpen"
+      class="share-toast-anchor"
+      role="status"
+      aria-live="polite"
+      @mouseenter="pauseSharePrompt"
+      @mouseleave="resumeSharePrompt"
+    >
+      <div class="share-toast-card" :class="{ 'share-toast-paused': sharePromptPaused }">
+        <img
+          v-if="details.poster_path"
+          :src="`https://image.tmdb.org/t/p/w92${details.poster_path}`"
+          :alt="title"
+          width="34"
+          height="50"
+          class="share-toast-poster"
+        />
+        <div v-else class="share-toast-fallback-icon" aria-hidden="true">
+          <v-icon color="#fbbf24" size="20">mdi-star</v-icon>
+        </div>
+
+        <div class="share-toast-body">
+          <div class="share-toast-top">
+            <span class="share-toast-score">
+              <v-icon size="12" color="#fbbf24">mdi-star</v-icon>
+              <span>{{ sharePromptRating }}/10</span>
+            </span>
+            <span class="share-toast-title">{{ $t('share.highRatingTitle') }}</span>
+          </div>
+          <span class="share-toast-sub">{{ $t('share.highRatingSubtitle') }}</span>
+        </div>
+
+        <button
+          type="button"
+          class="share-toast-btn"
+          @click="openShareFromPrompt"
+        >
+          <v-icon size="15">mdi-share-variant-outline</v-icon>
+          <span>{{ $t('common.share') }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="share-toast-close"
+          :aria-label="$t('common.close')"
+          @click="closeSharePrompt"
+        >
+          <v-icon size="16">mdi-close</v-icon>
+        </button>
+
+        <span class="share-toast-progress" aria-hidden="true"></span>
+      </div>
+    </div>
+  </transition>
 </template>
 
 <style scoped>
@@ -559,6 +681,217 @@ onUnmounted(() => {
 .user-review-card {
   background: rgba(140, 82, 255, 0.08);
   border: 1px solid rgba(140, 82, 255, 0.25);
+}
+
+/* Sleek Floating Share Toast */
+.share-toast-anchor {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + var(--safe-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1200;
+  width: min(440px, calc(100vw - 24px));
+  pointer-events: auto;
+}
+
+.share-toast-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 12px 12px;
+  border-radius: 16px;
+  background: rgba(20, 22, 31, 0.92);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+  color: #f5f5f7;
+}
+
+:root[data-theme='light'] .share-toast-card {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.16);
+  color: #1f2937;
+}
+
+.share-toast-poster {
+  width: 34px;
+  height: 50px;
+  border-radius: 7px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.share-toast-fallback-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.share-toast-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.share-toast-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.share-toast-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+}
+
+:root[data-theme='light'] .share-toast-score {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.share-toast-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.share-toast-sub {
+  font-size: 0.76rem;
+  opacity: 0.68;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.share-toast-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 167, 255, 0.38);
+  background: rgba(140, 82, 255, 0.22);
+  color: #ede9fe;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.share-toast-btn:hover {
+  background: rgba(140, 82, 255, 0.34);
+  border-color: rgba(216, 194, 255, 0.6);
+}
+
+:root[data-theme='light'] .share-toast-btn {
+  background: rgba(112, 48, 240, 0.1);
+  border-color: rgba(112, 48, 240, 0.28);
+  color: #6d28d9;
+}
+
+:root[data-theme='light'] .share-toast-btn:hover {
+  background: rgba(112, 48, 240, 0.18);
+}
+
+:root[data-holiday='true'] .share-toast-btn {
+  background: rgba(220, 38, 38, 0.2);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fef3c7;
+}
+
+:root[data-holiday='true'] .share-toast-btn:hover {
+  background: rgba(220, 38, 38, 0.32);
+  border-color: rgba(251, 191, 36, 0.62);
+}
+
+:root[data-theme='light'][data-holiday='true'] .share-toast-btn {
+  background: rgba(185, 28, 28, 0.1);
+  border-color: rgba(185, 28, 28, 0.3);
+  color: #991b1b;
+}
+
+.share-toast-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.48;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.share-toast-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme='light'] .share-toast-close:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+@keyframes share-toast-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.share-toast-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #8C52FF, #fbbf24);
+  opacity: 0.72;
+  animation: share-toast-countdown 6.5s linear forwards;
+}
+
+:root[data-holiday='true'] .share-toast-progress {
+  background: linear-gradient(90deg, #dc2626, #fbbf24);
+}
+
+.share-toast-paused .share-toast-progress {
+  animation-play-state: paused;
+}
+
+.share-toast-slide-enter-active,
+.share-toast-slide-leave-active {
+  transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.share-toast-slide-enter-from,
+.share-toast-slide-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 18px);
 }
 
 .review-title {

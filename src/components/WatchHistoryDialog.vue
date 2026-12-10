@@ -163,13 +163,14 @@ const submitForm = async () => {
       });
     }
 
+    const savedRating = newRating.value;
     cancelForm();
     newComment.value = '';
     newRating.value = 5;
     dateObj.value = new Date();
     isLongAgoDate.value = false;
     await fetchHistory();
-    emit('history-updated');
+    emit('history-updated', { rating: savedRating });
   } catch (error) {
     console.error("Erreur lors de l'enregistrement du visionnage", error);
   } finally {
