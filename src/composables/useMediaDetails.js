@@ -667,6 +667,7 @@ export function useMediaDetails(mediaType, mediaId) {
     hasNewEpisodeToCatchUp,
     checkAuth,
     fetchStatusUserMedia,
+    fetchRating,
     fetchSeasonDetails,
     handleMainButtonClick,
     updateStatus,

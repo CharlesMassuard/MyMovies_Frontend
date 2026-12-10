@@ -93,6 +93,7 @@ const {
   hasNewEpisodeToCatchUp,
   checkAuth,
   fetchStatusUserMedia,
+  fetchRating,
   fetchSeasonDetails,
   handleMainButtonClick,
   updateStatus,
@@ -465,7 +466,7 @@ onUnmounted(() => {
     :mediaId="mediaId"
     :mediaType="mediaType"
     :defaultTab="historyTab"
-    @history-updated="fetchStatusUserMedia"
+    @history-updated="() => { fetchStatusUserMedia(); fetchRating(); }"
   />
   <ShareCardDialog
     v-model="dialogShareMedia"

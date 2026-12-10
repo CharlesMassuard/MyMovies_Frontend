@@ -1,8 +1,7 @@
 <script setup>
 import { ref, watch, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import axios from 'axios';
-// Import de la modale de confirmation
+import apiClient from '../api/client';
 import ConfirmationDialog from './ConfirmationDialog.vue';
 
 const props = defineProps({
@@ -20,14 +19,16 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'history-updated']);
 const { t, locale } = useI18n();
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 const isLoading = ref(false);
+const isSubmitting = ref(false);
 const historyList = ref([]);
-const showAddForm = ref(false);
+const formMode = ref(null); // null | 'add' | 'edit'
+const editingItem = ref(null);
 
 const menuDate = ref(false);
 const dateObj = ref(new Date());
+const isLongAgoDate = ref(false);
 const newRating = ref(5);
 const newComment = ref('');
 
@@ -35,16 +36,28 @@ const newComment = ref('');
 const dialogConfirmDelete = ref(false);
 const historyIdToDelete = ref(null);
 
+const isLongAgo = (dateString) => Boolean(dateString && String(dateString).startsWith('1970-01-01'));
+
 const displayDate = computed(() => {
+  if (isLongAgoDate.value) {
+    return props.mediaType === 'movie' ? t('media.watchedLongAgo') : t('media.finishedLongAgo');
+  }
   if (!dateObj.value) return '';
   return new Intl.DateTimeFormat(locale.value, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(dateObj.value);
 });
 
-// Propriété calculée pour trouver la date la plus ancienne (visionnage principal)
+const dialogTitle = computed(() => {
+  if (formMode.value === 'edit') return t('media.editWatchHistory');
+  if (formMode.value === 'add') return t('media.addWatchHistory');
+  return t('media.watchHistory');
+});
+
+// Date minimale pour les revisionnages (non appliquée lorsqu'on modifie le premier visionnage ou si la 1re date est inconnue)
 const minDateForPicker = computed(() => {
+  if (formMode.value === 'edit' && editingItem.value?.main) return null;
   if (!historyList.value.length) return null;
   const mainHistory = historyList.value.find(h => h.main);
-  if (mainHistory && mainHistory.dateViewed) {
+  if (mainHistory && mainHistory.dateViewed && !isLongAgo(mainHistory.dateViewed)) {
     return new Date(mainHistory.dateViewed);
   }
   return null;
@@ -54,15 +67,13 @@ const closeDialog = () => {
   emit('update:modelValue', false);
 };
 
+const apiEndpointSegment = () => (props.mediaType === 'movie' ? 'movies' : 'series');
+
 const fetchHistory = async () => {
   isLoading.value = true;
   try {
-    const token = localStorage.getItem('user_token');
-    const endpoint = props.mediaType === 'movie' ? 'movies' : 'series';
-    const response = await axios.get(`${API_BASE_URL}/user/${endpoint}/history/${props.mediaId}`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    historyList.value = response.data;
+    const response = await apiClient.get(`/user/${apiEndpointSegment()}/history/${props.mediaId}`);
+    historyList.value = response.data || [];
   } catch (error) {
     console.error("Erreur lors de la récupération de l'historique", error);
   } finally {
@@ -70,39 +81,99 @@ const fetchHistory = async () => {
   }
 };
 
-const submitRewatch = async () => {
+const startAdd = () => {
+  editingItem.value = null;
+  formMode.value = 'add';
+  dateObj.value = new Date();
+  isLongAgoDate.value = false;
+  newRating.value = 5;
+  newComment.value = '';
+};
+
+const startEdit = (item) => {
+  editingItem.value = item;
+  formMode.value = 'edit';
+  if (isLongAgo(item.dateViewed)) {
+    isLongAgoDate.value = true;
+    dateObj.value = new Date();
+  } else {
+    isLongAgoDate.value = false;
+    dateObj.value = item.dateViewed ? new Date(item.dateViewed) : new Date();
+  }
+  newRating.value = item.rating >= 1 && item.rating <= 10 ? item.rating : 5;
+  newComment.value = item.comment && item.comment !== 'NO_COMMENT' ? item.comment : '';
+};
+
+const cancelForm = () => {
+  formMode.value = null;
+  editingItem.value = null;
+  menuDate.value = false;
+};
+
+const onDatePicked = () => {
+  isLongAgoDate.value = false;
+  menuDate.value = false;
+};
+
+const submitForm = async () => {
+  if (isSubmitting.value) return;
   if (newRating.value < 1 || newRating.value > 10) return;
   if (newComment.value.length > 500) {
     alert(t('media.commentLength'));
     return;
   }
 
-  const d = new Date(dateObj.value);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  const formattedIsoDate = `${year}-${month}-${day}`;
+  let formattedIsoDate = '1970-01-01';
+  if (!isLongAgoDate.value && dateObj.value) {
+    const d = new Date(dateObj.value);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    formattedIsoDate = `${year}-${month}-${day}`;
+  }
 
+  isSubmitting.value = true;
   try {
-    const token = localStorage.getItem('user_token');
-    const endpoint = props.mediaType === 'movie' ? 'movies' : 'series';
-    
-    await axios.post(`${API_BASE_URL}/user/${endpoint}/rewatch/${props.mediaId}`, {
-      dateViewed: formattedIsoDate,
-      rating: newRating.value,
-      comment: newComment.value
-    }, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    
-    showAddForm.value = false;
+    const endpoint = apiEndpointSegment();
+
+    if (formMode.value === 'edit' && editingItem.value) {
+      if (editingItem.value.main) {
+        await Promise.all([
+          apiClient.put(`/user/${endpoint}/status/${props.mediaId}`, {
+            status: 'WATCHED',
+            watchedAt: formattedIsoDate
+          }),
+          apiClient.put(`/user/${endpoint}/rate/${props.mediaId}`, {
+            rating: newRating.value,
+            comment: newComment.value
+          })
+        ]);
+      } else {
+        await apiClient.put(`/user/${endpoint}/rewatch/${props.mediaId}/${editingItem.value.id}`, {
+          dateViewed: formattedIsoDate,
+          rating: newRating.value,
+          comment: newComment.value
+        });
+      }
+    } else {
+      await apiClient.post(`/user/${endpoint}/rewatch/${props.mediaId}`, {
+        dateViewed: formattedIsoDate,
+        rating: newRating.value,
+        comment: newComment.value
+      });
+    }
+
+    cancelForm();
     newComment.value = '';
     newRating.value = 5;
     dateObj.value = new Date();
+    isLongAgoDate.value = false;
     await fetchHistory();
     emit('history-updated');
   } catch (error) {
-    console.error("Erreur lors de l'ajout", error);
+    console.error("Erreur lors de l'enregistrement du visionnage", error);
+  } finally {
+    isSubmitting.value = false;
   }
 };
 
@@ -113,15 +184,9 @@ const promptDelete = (id) => {
 
 const executeDelete = async () => {
   if (!historyIdToDelete.value) return;
-  
+
   try {
-    const token = localStorage.getItem('user_token');
-    const endpoint = props.mediaType === 'movie' ? 'movies' : 'series';
-    
-    await axios.delete(`${API_BASE_URL}/user/${endpoint}/rewatch/${props.mediaId}/${historyIdToDelete.value}`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    
+    await apiClient.delete(`/user/${apiEndpointSegment()}/rewatch/${props.mediaId}/${historyIdToDelete.value}`);
     await fetchHistory();
     emit('history-updated');
   } catch (error) {
@@ -134,8 +199,10 @@ const executeDelete = async () => {
 
 watch(() => props.modelValue, (isOpen) => {
   if (isOpen) {
-    showAddForm.value = (props.defaultTab === 'add');
+    editingItem.value = null;
+    formMode.value = props.defaultTab === 'add' ? 'add' : null;
     dateObj.value = new Date();
+    isLongAgoDate.value = false;
     newRating.value = 5;
     newComment.value = '';
     if (props.mediaId) fetchHistory();
@@ -144,18 +211,21 @@ watch(() => props.modelValue, (isOpen) => {
 
 const formatDate = (dateString) => {
   if (!dateString) return '';
+  if (isLongAgo(dateString)) {
+    return props.mediaType === 'movie' ? t('media.watchedLongAgo') : t('media.finishedLongAgo');
+  }
   const d = new Date(dateString);
   return new Intl.DateTimeFormat(locale.value, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
 };
 </script>
 
 <template>
-  <v-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)" width="450px" scrollable>
+  <v-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)" width="460px" scrollable>
     <v-card class="rounded-xl d-flex flex-column" max-height="85vh" style="overflow: hidden;">
-      
+
       <div class="d-flex align-center justify-center pa-4 shrink position-relative">
         <v-card-title class="pa-0 font-weight-bold">
-          {{ showAddForm ? $t('media.addWatchHistory') : $t('media.watchHistory') }}
+          {{ dialogTitle }}
         </v-card-title>
         <v-btn
           icon="mdi-close"
@@ -170,28 +240,42 @@ const formatDate = (dateString) => {
       <v-divider></v-divider>
 
       <v-card-text class="pa-4 flex-grow-1" style="overflow-y: auto; overflow-x: hidden;">
-        
+
         <div v-if="isLoading" class="d-flex justify-center my-6">
           <v-progress-circular indeterminate color="#8C52FF"></v-progress-circular>
         </div>
 
-        <div v-else-if="!showAddForm">
+        <div v-else-if="!formMode">
           <div v-if="historyList.length === 0" class="text-center text-grey my-6">
             {{ $t('media.noHistory') }}
           </div>
-          
+
           <v-timeline v-else density="compact" side="end" class="mb-2" align="start" truncate-line="both">
-            <v-timeline-item v-for="(item, index) in historyList" :key="index" dot-color="#8C52FF" size="x-small">
+            <v-timeline-item v-for="(item, index) in historyList" :key="item.main ? 'main' : item.id || index" dot-color="#8C52FF" size="x-small">
               <div class="d-flex flex-column bg-surface-variant pa-3 rounded-lg">
-                <div class="d-flex justify-space-between align-center mb-2">
+                <div class="d-flex justify-space-between align-center flex-wrap ga-2 mb-2">
                   <strong class="text-body-1">{{ formatDate(item.dateViewed) }}</strong>
-                  <div class="d-flex align-center ga-2">
-                    <!-- Note en premier -->
-                    <v-chip size="small" color="#8C52FF" variant="flat" class="text-white font-weight-bold px-3 ml-2" elevation="0">
+                  <div class="d-flex align-center ga-1">
+                    <v-chip
+                      v-if="item.rating > 0"
+                      size="small"
+                      color="#8C52FF"
+                      variant="flat"
+                      class="text-white font-weight-bold px-3 mr-1"
+                      elevation="0"
+                    >
                       <v-icon start size="small" class="mr-1">mdi-star</v-icon>
                       <span style="font-size: 0.85rem;">{{ item.rating }}/10</span>
                     </v-chip>
-                    <!-- Poubelle à droite -->
+                    <v-btn
+                      icon="mdi-pencil-outline"
+                      size="small"
+                      variant="tonal"
+                      color="#8C52FF"
+                      density="comfortable"
+                      :aria-label="$t('media.editWatchHistory')"
+                      @click="startEdit(item)"
+                    ></v-btn>
                     <v-btn
                       v-if="!item.main"
                       icon="mdi-trash-can-outline"
@@ -199,6 +283,7 @@ const formatDate = (dateString) => {
                       variant="tonal"
                       color="error"
                       density="comfortable"
+                      :aria-label="$t('common.delete')"
                       @click="promptDelete(item.id)"
                     ></v-btn>
                   </div>
@@ -222,13 +307,13 @@ const formatDate = (dateString) => {
             offset-y
             min-width="auto"
           >
-            <template v-slot:activator="{ props }">
+            <template v-slot:activator="{ props: menuProps }">
               <v-text-field
-                v-model="displayDate"
+                :model-value="displayDate"
                 :label="$t('media.watchDate')"
                 prepend-inner-icon="mdi-calendar"
                 readonly
-                v-bind="props"
+                v-bind="menuProps"
                 variant="outlined"
                 rounded="lg"
                 class="mb-6"
@@ -241,7 +326,7 @@ const formatDate = (dateString) => {
               :max="new Date()"
               :min="minDateForPicker"
               hide-header
-              @update:model-value="menuDate = false"
+              @update:model-value="onDatePicked"
             ></v-date-picker>
           </v-menu>
 
@@ -292,7 +377,7 @@ const formatDate = (dateString) => {
       <v-divider v-if="!isLoading"></v-divider>
 
       <div v-if="!isLoading" class="pa-4 shrink bg-background">
-        <template v-if="!showAddForm">
+        <template v-if="!formMode">
           <v-btn
             block
             color="#6236FF"
@@ -301,12 +386,12 @@ const formatDate = (dateString) => {
             rounded="xl"
             class="text-none font-weight-bold"
             prepend-icon="mdi-plus"
-            @click="showAddForm = true"
+            @click="startAdd"
           >
             {{ $t('media.addWatchHistory') }}
           </v-btn>
         </template>
-        
+
         <template v-else>
           <v-btn
             block
@@ -314,7 +399,9 @@ const formatDate = (dateString) => {
             size="large"
             rounded="xl"
             class="text-none font-weight-bold text-white elevation-0 mb-3"
-            @click="submitRewatch"
+            :loading="isSubmitting"
+            :disabled="isSubmitting"
+            @click="submitForm"
           >
             {{ $t('common.validate') }}
           </v-btn>
@@ -325,22 +412,22 @@ const formatDate = (dateString) => {
             size="large"
             rounded="xl"
             class="text-none font-weight-bold text-grey"
-            @click="showAddForm = false"
+            :disabled="isSubmitting"
+            @click="cancelForm"
           >
             {{ $t('common.cancel') }}
           </v-btn>
         </template>
       </div>
-      
+
     </v-card>
   </v-dialog>
 
-  <!-- Intégration de la modale de confirmation traduite -->
-  <ConfirmationDialog 
-    v-model="dialogConfirmDelete" 
-    :title="$t('media.deleteHistoryTitle')" 
-    :message="$t('media.deleteHistoryQuestion')" 
-    @confirm="executeDelete" 
+  <ConfirmationDialog
+    v-model="dialogConfirmDelete"
+    :title="$t('media.deleteHistoryTitle')"
+    :message="$t('media.deleteHistoryQuestion')"
+    @confirm="executeDelete"
   />
 </template>
 

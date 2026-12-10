@@ -578,28 +578,24 @@ function drawBarChartCard(ctx, x, y, w, h, title, items, palette, variant = 'rat
 
   items.forEach((item, idx) => {
     const bx = barsLeft + idx * (barW + barGap);
-    const bh = item.count > 0 ? Math.max(12, (item.heightPct / 100) * maxBarH) : 5;
-    const by = barBaseY - bh;
 
     // Subtle track
     roundRectPath(ctx, bx, barBaseY - maxBarH, barW, maxBarH, compact ? 6 : 9);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
     ctx.fill();
 
-    // Fill
-    roundRectPath(ctx, bx, by, barW, bh, compact ? 6 : 9);
+    // Fill & count above bar (only when non-zero; 0 stays completely empty)
     if (item.count > 0) {
+      const bh = Math.max(12, (item.heightPct / 100) * maxBarH);
+      const by = barBaseY - bh;
+
+      roundRectPath(ctx, bx, by, barW, bh, compact ? 6 : 9);
       const grad = ctx.createLinearGradient(bx, by, bx, barBaseY);
       grad.addColorStop(0, item.isPeak ? peakTop : normalTop);
       grad.addColorStop(1, item.isPeak ? peakBottom : normalBottom);
       ctx.fillStyle = grad;
-    } else {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    }
-    ctx.fill();
+      ctx.fill();
 
-    // Count above bar (when non-zero)
-    if (item.count > 0) {
       ctx.font = `700 ${compact ? 14 : 17}px ${FONT_STACK}`;
       ctx.fillStyle = item.isPeak ? '#ffffff' : 'rgba(255, 255, 255, 0.72)';
       ctx.textAlign = 'center';

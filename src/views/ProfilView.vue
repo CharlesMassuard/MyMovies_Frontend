@@ -607,13 +607,13 @@ const closeDialogs = () => {
                 </span>
                 <div class="bar-track">
                   <div
+                    v-if="m.count > 0"
                     class="bar-fill bar-fill-activity"
                     :class="{
                       'bar-fill-peak': m.isPeak,
-                      'bar-fill-current': m.isCurrent && !m.isPeak,
-                      'bar-fill-empty': m.count === 0
+                      'bar-fill-current': m.isCurrent && !m.isPeak
                     }"
-                    :style="{ height: m.count > 0 ? `${Math.max(10, m.heightPct)}%` : '4px' }"
+                    :style="{ height: `${Math.max(10, m.heightPct)}%` }"
                   ></div>
                 </div>
                 <span class="bar-label" :class="{ 'bar-label-current': m.isCurrent }">
@@ -655,9 +655,10 @@ const closeDialogs = () => {
                 </span>
                 <div class="bar-track">
                   <div
+                    v-if="r.count > 0"
                     class="bar-fill bar-fill-rating"
-                    :class="{ 'bar-fill-rating-peak': r.isPeak, 'bar-fill-empty': r.count === 0 }"
-                    :style="{ height: r.count > 0 ? `${Math.max(10, r.heightPct)}%` : '4px' }"
+                    :class="{ 'bar-fill-rating-peak': r.isPeak }"
+                    :style="{ height: `${Math.max(10, r.heightPct)}%` }"
                   ></div>
                 </div>
                 <span class="bar-label">{{ r.score }}</span>
@@ -1183,7 +1184,7 @@ const closeDialogs = () => {
   transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
 }
 
-.bar-col:hover .bar-fill:not(.bar-fill-empty) {
+.bar-col:hover .bar-fill {
   filter: brightness(1.18);
 }
 
@@ -1210,14 +1211,6 @@ const closeDialogs = () => {
 .bar-fill-rating-peak {
   background: linear-gradient(180deg, #38bdf8 0%, #4338ca 100%);
   box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
-}
-
-.bar-fill-empty {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-:root[data-theme='light'] .bar-fill-empty {
-  background: rgba(0, 0, 0, 0.1);
 }
 
 .bar-label {
