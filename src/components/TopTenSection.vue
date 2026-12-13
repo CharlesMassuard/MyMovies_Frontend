@@ -29,6 +29,7 @@ const shareMounted = ref(false);
 
 const shareTopData = computed(() => ({
   pseudo: authStore.user?.pseudo || '',
+  username: authStore.user?.username || authStore.user?.profileCode || '',
   tops: tops.value,
   initialCategory: activeCategory.value
 }));

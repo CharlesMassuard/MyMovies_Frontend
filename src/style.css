@@ -489,3 +489,137 @@ body {
 :root[data-holiday='true'] .agenda-card:hover {
   border-color: rgba(220, 38, 38, 0.65) !important;
 }
+
+:root[data-holiday='true'] .sagas-pill.active,
+:root[data-holiday='true'] .pub-tab-btn.active {
+  background: #b91c1c !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(185, 28, 28, 0.35) !important;
+}
+
+:root[data-holiday='true'] .saga-bar-fill:not(.is-done) {
+  background: linear-gradient(90deg, #b91c1c, #f59e0b) !important;
+}
+
+:root[data-holiday='true'] .pub-hero-card,
+:root[data-holiday='true'] .pub-panel,
+:root[data-holiday='true'] .pub-stat-tile {
+  border-color: rgba(245, 158, 11, 0.18) !important;
+}
+
+:root[data-holiday='true'] .pub-stat-highlight {
+  border-color: rgba(220, 38, 38, 0.42) !important;
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.14) 0%, var(--app-surface) 70%) !important;
+}
+
+:root[data-holiday='true'] .pub-hero-glow::after,
+:root[data-holiday='true'] .profile-hero-glow::after {
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.2) 0%, transparent 70%) !important;
+}
+
+:root[data-holiday='true'] .pub-avatar,
+:root[data-holiday='true'] .avatar-circle,
+:root[data-holiday='true'] .notif-avatar {
+  background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%) !important;
+  box-shadow: 0 8px 24px rgba(185, 28, 28, 0.36) !important;
+}
+
+:root[data-holiday='true'] .spline-grad-start {
+  stop-color: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .spline-grad-end {
+  stop-color: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .spline-stroke,
+:root[data-holiday='true'] .donut-movies {
+  stroke: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .spline-dot {
+  fill: #f87171 !important;
+}
+
+:root[data-holiday='true'] .spline-dot.is-peak,
+:root[data-holiday='true'] .spline-dot.is-hovered {
+  fill: #ffffff !important;
+  stroke: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .spline-lbl.is-current,
+:root[data-holiday='true'] .spline-lbl.is-hovered {
+  color: #fca5a5 !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .spline-lbl.is-current,
+:root[data-theme='light'][data-holiday='true'] .spline-lbl.is-hovered {
+  color: #b91c1c !important;
+}
+
+:root[data-holiday='true'] .donut-track {
+  stroke: #16a34a !important;
+}
+
+:root[data-holiday='true'] .donut-dot.is-movies {
+  background: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .donut-dot.is-series {
+  background: #16a34a !important;
+}
+
+:root[data-holiday='true'] .rating-h-fill,
+:root[data-holiday='true'] .pub-rating-h-fill {
+  background: rgba(220, 38, 38, 0.55) !important;
+}
+
+:root[data-holiday='true'] .rating-h-fill.is-peak,
+:root[data-holiday='true'] .pub-rating-h-fill.is-peak {
+  background: #dc2626 !important;
+}
+
+:root[data-holiday='true'] .rating-h-row.is-peak .rating-h-score,
+:root[data-holiday='true'] .pub-rating-h-row.is-peak .pub-rating-h-score {
+  color: #fca5a5 !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .rating-h-row.is-peak .rating-h-score,
+:root[data-theme='light'][data-holiday='true'] .pub-rating-h-row.is-peak .pub-rating-h-score {
+  color: #b91c1c !important;
+}
+
+:root[data-holiday='true'] .genre-pill-bg {
+  background: rgba(220, 38, 38, 0.14) !important;
+}
+
+:root[data-holiday='true'] .genre-pill-row.is-leader .genre-pill-bg {
+  background: rgba(220, 38, 38, 0.28) !important;
+}
+
+:root[data-holiday='true'] .peak-badge,
+:root[data-holiday='true'] .pub-avg-pill,
+:root[data-holiday='true'] .pub-owner-pill,
+:root[data-holiday='true'] .friends-pending-tag {
+  background: rgba(220, 38, 38, 0.18) !important;
+  color: #fecaca !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .peak-badge,
+:root[data-theme='light'][data-holiday='true'] .pub-avg-pill,
+:root[data-theme='light'][data-holiday='true'] .pub-owner-pill,
+:root[data-theme='light'][data-holiday='true'] .friends-pending-tag {
+  color: #991b1b !important;
+}
+
+:root[data-holiday='true'] .saga-card:hover,
+:root[data-holiday='true'] .pub-recent-card:hover,
+:root[data-holiday='true'] .director-cinema-card:hover,
+:root[data-holiday='true'] .handle-link-pill:hover {
+  border-color: rgba(220, 38, 38, 0.55) !important;
+}
+
+:root[data-holiday='true'] .saga-next-btn,
+:root[data-holiday='true'] .handle-link-pill:hover {
+  background: rgba(220, 38, 38, 0.16) !important;
+}

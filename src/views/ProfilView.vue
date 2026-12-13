@@ -4,12 +4,13 @@ import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import apiClient from '../api/client';
-import { getApiErrorMessage } from '../utils/apiError';
 import router from '../router';
 import i18n from '../i18n';
 import SantaHat from '../components/SantaHat.vue';
 import ShareCardDialog from '../components/ShareCardDialog.vue';
 import TopTenSection from '../components/TopTenSection.vue';
+import SagasSection from '../components/SagasSection.vue';
+import FriendsSection from '../components/FriendsSection.vue';
 import { isHolidayActive } from '../utils/holidayTheme';
 
 const route = useRoute();
@@ -24,6 +25,39 @@ const userMovies = ref([]);
 const userSeries = ref([]);
 const favoritePeople = ref([]);
 const userTops = ref({ global: [], movie: [], serie: [] });
+const insightsLoading = ref(true);
+const topGenres = ref([]);
+const topDirectors = ref([]);
+const myPublicProfile = ref({ publicProfile: false, username: '' });
+const hoveredMonthIdx = ref(null);
+
+const fetchPublicSettings = async () => {
+  try {
+    const pubRes = await apiClient.get('/user/profile-settings');
+    if (pubRes.data) {
+      myPublicProfile.value = {
+        publicProfile: !!pubRes.data.publicProfile,
+        username: pubRes.data.username || pubRes.data.profileCode || ''
+      };
+    }
+  } catch {
+    // Non-blocking
+  }
+};
+
+const fetchInsights = async () => {
+  insightsLoading.value = true;
+  try {
+    const insRes = await apiClient.get('/user/stats/insights');
+    topGenres.value = insRes.data?.topGenres || [];
+    topDirectors.value = insRes.data?.topDirectors || [];
+  } catch {
+    topGenres.value = [];
+    topDirectors.value = [];
+  } finally {
+    insightsLoading.value = false;
+  }
+};
 
 const fetchStats = async () => {
   statsLoading.value = true;
@@ -58,6 +92,12 @@ const formatDuration = (totalMinutes) => {
   }
   const mins = totalMinutes % 60;
   return hours > 0 ? `${hours}h${String(mins).padStart(2, '0')}` : `${mins}min`;
+};
+
+const formatRating = (val) => {
+  const num = Number(val);
+  if (!num) return '';
+  return Number.isInteger(num) ? `${num}` : num.toFixed(1).replace('.', ',');
 };
 
 const stats = computed(() => {
@@ -104,7 +144,6 @@ const stats = computed(() => {
   });
 
   watchedSeries.forEach(item => {
-    // Estimate per-series runtime if stored; fallback to 0 so movie hours remain exact
     const dur = item.serie?.duration || 0;
     recordWatch(item.dateViewed, dur);
     (item.watchHistories || []).forEach(h => recordWatch(h.dateViewed, dur));
@@ -188,9 +227,39 @@ const visualStats = computed(() => {
   const monthlyActivity = months.map(m => ({
     ...m,
     durationText: formatDuration(m.minutes),
-    heightPct: maxMonthCount > 0 ? Math.round((m.count / maxMonthCount) * 100) : 0,
     isPeak: maxMonthCount > 0 && m.count === maxMonthCount
   }));
+  const peakMonth = monthlyActivity.find(m => m.isPeak) || null;
+
+  // Build smooth SVG area spline geometry (viewBox 0 0 480 140)
+  const svgW = 480;
+  const padX = 18;
+  const topY = 18;
+  const baseY = 122;
+  const usableW = svgW - padX * 2;
+  const usableH = baseY - topY;
+  const denom = Math.max(maxMonthCount, 1);
+
+  const splinePoints = monthlyActivity.map((m, idx) => ({
+    ...m,
+    idx,
+    x: Math.round((padX + (idx / 11) * usableW) * 10) / 10,
+    y: Math.round((baseY - (m.count / denom) * usableH) * 10) / 10
+  }));
+
+  let linePath = '';
+  let areaPath = '';
+  if (splinePoints.length > 0) {
+    linePath = `M ${splinePoints[0].x} ${splinePoints[0].y}`;
+    for (let i = 0; i < splinePoints.length - 1; i++) {
+      const p0 = splinePoints[i];
+      const p1 = splinePoints[i + 1];
+      const midX = ((p0.x + p1.x) / 2).toFixed(1);
+      linePath += ` C ${midX} ${p0.y}, ${midX} ${p1.y}, ${p1.x} ${p1.y}`;
+    }
+    const last = splinePoints[splinePoints.length - 1];
+    areaPath = `${linePath} L ${last.x} ${baseY} L ${splinePoints[0].x} ${baseY} Z`;
+  }
 
   // Rating distribution (1 to 10)
   const allItems = [...userMovies.value, ...userSeries.value];
@@ -213,8 +282,9 @@ const visualStats = computed(() => {
     heightPct: maxRatingCount > 0 ? Math.round((r.count / maxRatingCount) * 100) : 0,
     isPeak: maxRatingCount > 0 && r.count === maxRatingCount
   }));
+  const peakRating = ratingDistribution.find(r => r.isPeak) || null;
 
-  // Library breakdown (movies vs series & statuses)
+  // Library breakdown + SVG donut metrics
   const moviesCount = userMovies.value.length;
   const seriesCount = userSeries.value.length;
   const totalItems = moviesCount + seriesCount;
@@ -224,17 +294,30 @@ const visualStats = computed(() => {
   const droppedTotal = allItems.filter(i => i.status === 'DROPPED').length;
 
   const pct = (n) => (totalItems > 0 ? Math.round((n / totalItems) * 100) : 0);
+  const moviesPct = pct(moviesCount);
+  const seriesPct = totalItems > 0 ? 100 - moviesPct : 0;
+
+  const donutRadius = 32;
+  const donutCircumference = 2 * Math.PI * donutRadius;
+  const moviesDash = (moviesPct / 100) * donutCircumference;
 
   return {
     monthlyActivity,
+    splinePoints,
+    linePath,
+    areaPath,
+    peakMonth,
     totalLast12Months,
     ratingDistribution,
+    peakRating,
     totalRated,
     totalItems,
     moviesCount,
     seriesCount,
-    moviesPct: pct(moviesCount),
-    seriesPct: totalItems > 0 ? 100 - pct(moviesCount) : 0,
+    moviesPct,
+    seriesPct,
+    donutCircumference,
+    moviesDash,
     statuses: [
       { key: 'WATCHED', label: t('common.watched'), count: watchedTotal, pct: pct(watchedTotal), color: '#22c55e' },
       { key: 'WATCHING', label: t('common.watching'), count: watchingTotal, pct: pct(watchingTotal), color: '#3b82f6' },
@@ -244,8 +327,14 @@ const visualStats = computed(() => {
   };
 });
 
+const activeHoveredMonth = computed(() => {
+  if (hoveredMonthIdx.value === null) return null;
+  return visualStats.value.splinePoints[hoveredMonthIdx.value] || null;
+});
+
 const shareStatsData = computed(() => ({
   pseudo: authStore.user?.pseudo || '',
+  username: myPublicProfile.value.username || authStore.user?.username || authStore.user?.profileCode || '',
   userMovies: userMovies.value,
   userSeries: userSeries.value,
   favoriteArtistsCount: favoritePeople.value.length,
@@ -258,10 +347,16 @@ const openShareStats = (period = 'all') => {
 };
 
 onMounted(async () => {
-  await fetchStats();
+  await Promise.all([fetchStats(), fetchPublicSettings()]);
   if (route.query.share === 'year') {
     openShareStats('year');
     router.replace({ path: '/profil' });
+  }
+  fetchInsights();
+  if (route.hash === '#friends') {
+    setTimeout(() => {
+      document.getElementById('friends')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 150);
   }
 });
 
@@ -275,153 +370,12 @@ const userInitials = computed(() => {
   const pseudo = authStore.user?.pseudo || 'U';
   return pseudo.slice(0, 2).toUpperCase();
 });
-
-const dialogPseudo = ref(false);
-const dialogEmail = ref(false);
-const dialogPass = ref(false);
-
-const tempPseudo = ref('');
-const tempEmail = ref('');
-const tempPass = ref('');
-const tempPassConfirm = ref('');
-const tempOldPass = ref('');
-
-const newPassword = ref(null);
-const newPasswordConfirm = ref(null);
-
-const errorMessage = ref('');
-const snackbar = ref(false);
-const snackbarText = ref('');
-
-const emailRules = [
-  v => !!v || t('auth.emailRequired'),
-  v => /.+@.+\..+/.test(v) || t('auth.emailInvalid')
-];
-const passwordRules = [
-  v => !!v || t('auth.passwordRequired'),
-  v => v.length >= 6 || t('auth.passwordLength')
-];
-
-const newPasswordFocus = () => newPassword.value?.focus();
-const newPasswordConfirmFocus = () => newPasswordConfirm.value?.focus();
-
-const savePseudo = async () => {
-  try {
-    errorMessage.value = '';
-    const newPseudo = (tempPseudo.value || '').trim();
-    if (!newPseudo) {
-      errorMessage.value = t('profile.enterUsername');
-      return;
-    }
-
-    await apiClient.put('/auth/update/pseudo', { newPseudo });
-    const updatedUser = { ...authStore.user, pseudo: newPseudo };
-    authStore.setUser(updatedUser);
-
-    tempPseudo.value = '';
-    dialogPseudo.value = false;
-  } catch (error) {
-    console.error(error);
-    errorMessage.value = getApiErrorMessage(error, {
-      network: t('auth.networkError'),
-      generic: t('profile.updateError')
-    });
-  }
-};
-
-const saveEmail = async () => {
-  try {
-    errorMessage.value = '';
-    const newMail = (tempEmail.value || '').trim();
-    const currentPassword = (tempOldPass.value || '').trim();
-
-    if (!newMail) {
-      errorMessage.value = t('profile.enterEmail');
-      return;
-    }
-    if (!/.+@.+\..+/.test(newMail)) {
-      errorMessage.value = t('auth.invalidEmail');
-      return;
-    }
-
-    const response = await apiClient.put('/auth/update/mail', { newMail, currentPassword });
-    const newToken = response.data.token;
-    authStore.setUser({ ...authStore.user, mail: newMail });
-
-    if (newToken) {
-      localStorage.setItem('user_token', newToken);
-      authStore.token = newToken;
-    }
-
-    tempEmail.value = '';
-    tempOldPass.value = '';
-    dialogEmail.value = false;
-
-    snackbarText.value = t('profile.emailUpdated');
-    snackbar.value = true;
-  } catch (error) {
-    console.error(error);
-    errorMessage.value = getApiErrorMessage(error, {
-      network: t('auth.networkError'),
-      generic: t('profile.updateError')
-    });
-  }
-};
-
-const savePass = async () => {
-  try {
-    errorMessage.value = '';
-    if (!tempOldPass.value || !tempPass.value) {
-      errorMessage.value = t('profile.fillAll');
-      return;
-    }
-    if (tempPass.value !== tempPassConfirm.value) {
-      errorMessage.value = t('profile.passwordsMismatch');
-      return;
-    }
-    if (tempPass.value.length < 6) {
-      errorMessage.value = t('profile.newPasswordLength');
-      return;
-    }
-
-    await apiClient.put('/auth/update/password', {
-      oldPassword: tempOldPass.value,
-      newPassword: tempPass.value
-    });
-
-    tempPass.value = '';
-    tempPassConfirm.value = '';
-    tempOldPass.value = '';
-    dialogPass.value = false;
-
-    snackbarText.value = t('profile.passwordUpdated');
-    snackbar.value = true;
-  } catch (error) {
-    console.error(error);
-    errorMessage.value = getApiErrorMessage(error, {
-      network: t('auth.networkError'),
-      generic: t('profile.changePasswordError')
-    });
-  }
-};
-
-const closeDialogs = () => {
-  dialogPseudo.value = false;
-  dialogEmail.value = false;
-  dialogPass.value = false;
-  errorMessage.value = '';
-  tempPseudo.value = '';
-  tempEmail.value = '';
-  tempPass.value = '';
-  tempPassConfirm.value = '';
-  tempOldPass.value = '';
-};
 </script>
 
 <template>
-  <v-container class="profil-container py-8 py-md-12">
+  <v-container class="profil-container py-8 py-md-10">
     <!-- Hero Identity Card -->
-    <div class="profile-hero-card rounded-xl pa-6 pa-md-8 mb-8">
+    <div class="profile-hero-card rounded-xl pa-6 pa-md-7 mb-8">
       <div class="profile-hero-glow"></div>
       <div class="profile-hero-content d-flex flex-column flex-md-row align-start align-md-center justify-space-between ga-6">
         <div class="d-flex align-center ga-5">
@@ -432,32 +386,36 @@ const closeDialogs = () => {
           <div>
             <div class="d-flex align-center flex-wrap ga-2 mb-1">
               <h1 class="text-h4 font-weight-bold mb-0">{{ authStore.user?.pseudo }}</h1>
+              <button
+                v-if="myPublicProfile.username"
+                type="button"
+                class="handle-link-pill"
+                @click="router.push(`/u/${myPublicProfile.username}`)"
+              >
+                <span>@{{ myPublicProfile.username }}</span>
+                <v-icon size="13" class="ml-1 opacity-75">{{ myPublicProfile.publicProfile ? 'mdi-earth' : 'mdi-lock-outline' }}</v-icon>
+              </button>
               <span v-if="isHolidayActive" class="holiday-pseudo-badge">
                 <v-icon size="14" class="mr-1 holiday-snowflake-icon" aria-hidden="true">mdi-snowflake</v-icon>
                 {{ $t('profile.holidayBadge') }}
               </span>
             </div>
-            <p class="text-body-2 opacity-75 mb-3">{{ authStore.user?.mail }}</p>
-            <div class="d-flex flex-wrap ga-2">
-              <span class="info-pill">
-                <v-icon size="14" class="mr-1">mdi-calendar-account</v-icon>
-                {{ $t('profile.memberSince') }} {{ formatDate(authStore.user?.registrationDate) }}
-              </span>
-              <span class="info-pill">
-                <v-icon size="14" class="mr-1">mdi-clock-check-outline</v-icon>
-                {{ $t('profile.lastLogin') }} {{ formatDate(authStore.user?.lastLoginDate) }}
-              </span>
+            <div class="profile-meta-text mt-2">
+              <span>{{ $t('profile.memberSince') }} {{ formatDate(authStore.user?.registrationDate) }}</span>
+              <span class="meta-sep">·</span>
+              <span>{{ $t('profile.lastLogin') }} {{ formatDate(authStore.user?.lastLoginDate) }}</span>
             </div>
           </div>
         </div>
 
-        <div class="d-flex flex-wrap ga-3">
+        <div class="d-flex flex-wrap ga-2">
           <v-btn
             color="#8C52FF"
             variant="flat"
             rounded="pill"
+            size="small"
             prepend-icon="mdi-bookmark-multiple-outline"
-            class="text-none font-weight-semibold px-5"
+            class="text-none font-weight-semibold px-4"
             @click="router.push('/library')"
           >
             {{ $t('header.library') }}
@@ -466,8 +424,9 @@ const closeDialogs = () => {
             color="#8C52FF"
             variant="tonal"
             rounded="pill"
+            size="small"
             prepend-icon="mdi-calendar-month-outline"
-            class="text-none font-weight-semibold px-5"
+            class="text-none font-weight-semibold px-4"
             @click="router.push('/calendar')"
           >
             {{ $t('header.calendar') }}
@@ -476,8 +435,9 @@ const closeDialogs = () => {
             color="#8C52FF"
             variant="tonal"
             rounded="pill"
+            size="small"
             prepend-icon="mdi-cog-outline"
-            class="text-none font-weight-semibold px-5"
+            class="text-none font-weight-semibold px-4"
             @click="router.push('/settings')"
           >
             {{ $t('profile.settings') }}
@@ -486,7 +446,7 @@ const closeDialogs = () => {
       </div>
     </div>
 
-    <!-- Watch Time Stats (Total, Month, Year) -->
+    <!-- Main Stats (Original Tile Layout) -->
     <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
       <h2 class="text-h6 font-weight-bold d-flex align-center ga-2 mb-0">
         <v-icon color="#8C52FF" size="22">mdi-chart-bar</v-icon>
@@ -548,7 +508,7 @@ const closeDialogs = () => {
       </v-col>
     </v-row>
 
-    <v-row class="mb-8" dense>
+    <v-row class="mb-6" dense>
       <v-col cols="6" sm="3">
         <div class="stat-tile rounded-xl pa-4">
           <v-icon color="#8C52FF" size="20" class="mb-2">mdi-movie-check-outline</v-icon>
@@ -579,160 +539,264 @@ const closeDialogs = () => {
       </v-col>
     </v-row>
 
-    <!-- Visual Statistics Charts -->
+    <!-- Visual Charts & Enriched Stats -->
     <template v-if="!statsLoading && visualStats.totalItems > 0">
       <v-row class="mb-4" dense>
-        <!-- Monthly Watch Activity (Last 12 Months) -->
+        <!-- Monthly Activity: Smooth Area Spline Chart -->
         <v-col cols="12" md="7">
           <v-card class="bento-card rounded-xl pa-5 h-100" elevation="0">
-            <div class="d-flex align-center justify-space-between ga-2 mb-5">
+            <div class="chart-card-head mb-3">
               <div>
-                <h3 class="text-subtitle-1 font-weight-bold d-flex align-center ga-2 mb-0">
-                  <v-icon size="18" color="#8C52FF">mdi-chart-timeline-variant</v-icon>
-                  {{ $t('profile.chartMonthlyTitle') }}
-                </h3>
-                <span class="text-caption opacity-60">
-                  {{ visualStats.totalLast12Months }} {{ $t('media.watchings', visualStats.totalLast12Months) }}
-                </span>
+                <h3 class="chart-card-title">{{ $t('profile.chartMonthlyTitle') }}</h3>
+                <div class="chart-card-sub">
+                  <template v-if="activeHoveredMonth">
+                    <strong>{{ activeHoveredMonth.fullLabel }}</strong> · {{ activeHoveredMonth.count }} {{ $t('media.watchings', activeHoveredMonth.count) }}<template v-if="activeHoveredMonth.minutes > 0"> ({{ activeHoveredMonth.durationText }})</template>
+                  </template>
+                  <template v-else>
+                    {{ visualStats.totalLast12Months }} {{ $t('media.watchings', visualStats.totalLast12Months) }} · {{ $t('profile.chartLast12Months') }}
+                  </template>
+                </div>
               </div>
-              <span class="chart-range-pill">{{ $t('profile.chartLast12Months') }}</span>
+              <span v-if="visualStats.peakMonth && visualStats.peakMonth.count > 0" class="peak-badge">
+                {{ visualStats.peakMonth.shortLabel }} · {{ visualStats.peakMonth.count }}
+              </span>
             </div>
 
-            <div v-if="visualStats.totalLast12Months > 0" class="bar-chart">
-              <div
-                v-for="m in visualStats.monthlyActivity"
-                :key="m.key"
-                class="bar-col card-tooltip"
-                :data-tooltip="`${m.fullLabel} · ${m.count} ${$t('media.watchings', m.count)}${m.minutes > 0 ? ` (${m.durationText})` : ''}`"
-              >
-                <span class="bar-value" :class="{ 'bar-value-zero': m.count === 0 }">
-                  {{ m.count > 0 ? m.count : '' }}
-                </span>
-                <div class="bar-track">
-                  <div
-                    v-if="m.count > 0"
-                    class="bar-fill bar-fill-activity"
-                    :class="{
-                      'bar-fill-peak': m.isPeak,
-                      'bar-fill-current': m.isCurrent && !m.isPeak
-                    }"
-                    :style="{ height: `${Math.max(10, m.heightPct)}%` }"
-                  ></div>
-                </div>
-                <span class="bar-label" :class="{ 'bar-label-current': m.isCurrent }">
-                  {{ m.shortLabel }}
+            <div v-if="visualStats.totalLast12Months > 0" class="spline-wrap">
+              <svg viewBox="0 0 480 132" class="spline-svg" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="activityAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" class="spline-grad-start" />
+                    <stop offset="100%" class="spline-grad-end" />
+                  </linearGradient>
+                </defs>
+                <!-- Subtle horizontal reference lines -->
+                <line x1="18" y1="22" x2="462" y2="22" class="spline-grid" />
+                <line x1="18" y1="72" x2="462" y2="72" class="spline-grid" />
+                <line x1="18" y1="122" x2="462" y2="122" class="spline-base" />
+
+                <path :d="visualStats.areaPath" fill="url(#activityAreaGrad)" />
+                <path :d="visualStats.linePath" fill="none" class="spline-stroke" stroke-width="2.6" stroke-linecap="round" />
+
+                <g v-for="pt in visualStats.splinePoints" :key="pt.key">
+                  <circle
+                    v-if="pt.count > 0 || hoveredMonthIdx === pt.idx"
+                    :cx="pt.x"
+                    :cy="pt.y"
+                    :r="hoveredMonthIdx === pt.idx ? 5.5 : (pt.isPeak || pt.isCurrent ? 4.2 : 3)"
+                    class="spline-dot"
+                    :class="{ 'is-peak': pt.isPeak, 'is-hovered': hoveredMonthIdx === pt.idx }"
+                  />
+                  <rect
+                    :x="pt.x - 18"
+                    y="0"
+                    width="36"
+                    height="132"
+                    fill="transparent"
+                    class="spline-hit"
+                    @mouseenter="hoveredMonthIdx = pt.idx"
+                    @mouseleave="hoveredMonthIdx = null"
+                  />
+                </g>
+              </svg>
+
+              <div class="spline-labels">
+                <span
+                  v-for="pt in visualStats.splinePoints"
+                  :key="`lbl-${pt.key}`"
+                  class="spline-lbl"
+                  :class="{ 'is-current': pt.isCurrent, 'is-hovered': hoveredMonthIdx === pt.idx }"
+                >
+                  {{ pt.shortLabel }}
                 </span>
               </div>
             </div>
-            <p v-else class="text-body-2 opacity-60 text-center py-8 mb-0">
-              {{ $t('profile.chartNoMonthlyData') }}
-            </p>
+            <p v-else class="chart-empty">{{ $t('profile.chartNoMonthlyData') }}</p>
           </v-card>
         </v-col>
 
-        <!-- Rating Distribution (1 - 10) -->
+        <!-- Rating Distribution: Horizontal Breakdown (10 -> 1) -->
         <v-col cols="12" md="5">
           <v-card class="bento-card rounded-xl pa-5 h-100" elevation="0">
-            <div class="d-flex align-center justify-space-between ga-2 mb-5">
+            <div class="chart-card-head mb-3">
               <div>
-                <h3 class="text-subtitle-1 font-weight-bold d-flex align-center ga-2 mb-0">
-                  <v-icon size="18" class="rating-chart-icon">mdi-star-half-full</v-icon>
-                  {{ $t('profile.chartRatingsTitle') }}
-                </h3>
-                <span class="text-caption opacity-60">
-                  {{ $t('profile.statsAvgRating') }} : {{ stats.avgRating }}/10
-                </span>
+                <h3 class="chart-card-title">{{ $t('profile.chartRatingsTitle') }}</h3>
+                <div class="chart-card-sub">
+                  {{ visualStats.totalRated }} {{ $t('publicProfile.ratedWorks') }}
+                </div>
               </div>
-              <span class="chart-range-pill">{{ visualStats.totalRated }}</span>
+              <span v-if="visualStats.peakRating && visualStats.peakRating.count > 0" class="peak-badge">
+                ★ {{ visualStats.peakRating.score }}/10
+              </span>
             </div>
 
-            <div v-if="visualStats.totalRated > 0" class="bar-chart bar-chart-ratings">
+            <div v-if="visualStats.totalRated > 0" class="rating-h-list">
               <div
-                v-for="r in visualStats.ratingDistribution"
+                v-for="r in [...visualStats.ratingDistribution].reverse()"
                 :key="r.score"
-                class="bar-col card-tooltip"
-                :data-tooltip="`${r.score}/10 · ${r.count} (${r.pct}%)`"
+                class="rating-h-row"
+                :class="{ 'is-empty': r.count === 0, 'is-peak': r.isPeak }"
               >
-                <span class="bar-value" :class="{ 'bar-value-zero': r.count === 0 }">
-                  {{ r.count > 0 ? r.count : '' }}
-                </span>
-                <div class="bar-track">
+                <span class="rating-h-score">{{ r.score }}</span>
+                <div class="rating-h-track">
                   <div
                     v-if="r.count > 0"
-                    class="bar-fill bar-fill-rating"
-                    :class="{ 'bar-fill-rating-peak': r.isPeak }"
-                    :style="{ height: `${Math.max(10, r.heightPct)}%` }"
+                    class="rating-h-fill"
+                    :class="{ 'is-peak': r.isPeak }"
+                    :style="{ width: `${Math.max(4, r.heightPct)}%` }"
                   ></div>
                 </div>
-                <span class="bar-label">{{ r.score }}</span>
+                <span class="rating-h-count">{{ r.count > 0 ? r.count : '—' }}</span>
+                <span class="rating-h-pct">{{ r.count > 0 ? `${r.pct}%` : '' }}</span>
               </div>
             </div>
-            <p v-else class="text-body-2 opacity-60 text-center py-8 mb-0">
-              {{ $t('profile.chartNoRatingsData') }}
-            </p>
+            <p v-else class="chart-empty">{{ $t('profile.chartNoRatingsData') }}</p>
           </v-card>
         </v-col>
       </v-row>
 
-      <!-- Library Breakdown (Movies vs Series & Statuses) -->
-      <v-card class="bento-card rounded-xl pa-5 mb-8" elevation="0">
-        <v-row align="center" dense>
-          <v-col cols="12" md="5" class="pr-md-6 mb-4 mb-md-0">
-            <div class="d-flex align-center justify-space-between mb-2">
-              <span class="text-subtitle-2 font-weight-bold">{{ $t('profile.chartMediaSplit') }}</span>
-              <span class="text-caption opacity-65">{{ visualStats.totalItems }}</span>
+      <!-- Library Breakdown: SVG Donut + Status Chips -->
+      <v-card class="bento-card rounded-xl pa-5 mb-4" elevation="0">
+        <div class="library-split-wrap">
+          <div class="donut-group">
+            <div class="donut-box">
+              <svg viewBox="0 0 80 80" class="donut-svg">
+                <circle cx="40" cy="40" r="32" fill="none" class="donut-track" stroke-width="8" />
+                <circle
+                  v-if="visualStats.moviesCount > 0"
+                  cx="40"
+                  cy="40"
+                  r="32"
+                  fill="none"
+                  class="donut-movies"
+                  stroke-width="8"
+                  stroke-linecap="round"
+                  :stroke-dasharray="`${visualStats.moviesDash} ${visualStats.donutCircumference}`"
+                  transform="rotate(-90 40 40)"
+                />
+              </svg>
+              <div class="donut-center">
+                <span class="donut-total">{{ visualStats.totalItems }}</span>
+              </div>
             </div>
-            <div class="segmented-bar mb-3">
-              <div
-                v-if="visualStats.moviesCount > 0"
-                class="seg-part seg-movies card-tooltip"
-                :style="{ width: `${visualStats.moviesPct}%` }"
-                :data-tooltip="`${$t('common.movies')} · ${visualStats.moviesCount} (${visualStats.moviesPct}%)`"
-              ></div>
-              <div
-                v-if="visualStats.seriesCount > 0"
-                class="seg-part seg-series card-tooltip"
-                :style="{ width: `${visualStats.seriesPct}%` }"
-                :data-tooltip="`${$t('common.seriesPlural')} · ${visualStats.seriesCount} (${visualStats.seriesPct}%)`"
-              ></div>
+            <div class="donut-legend">
+              <div class="donut-legend-title">{{ $t('profile.chartMediaSplit') }}</div>
+              <div class="donut-legend-row">
+                <span class="donut-dot is-movies"></span>
+                <span>{{ $t('common.movies') }}</span>
+                <strong>{{ visualStats.moviesCount }}</strong>
+                <span class="opacity-55">({{ visualStats.moviesPct }}%)</span>
+              </div>
+              <div class="donut-legend-row">
+                <span class="donut-dot is-series"></span>
+                <span>{{ $t('common.seriesPlural') }}</span>
+                <strong>{{ visualStats.seriesCount }}</strong>
+                <span class="opacity-55">({{ visualStats.seriesPct }}%)</span>
+              </div>
             </div>
-            <div class="legend-row text-caption">
-              <span class="legend-item">
-                <span class="legend-dot seg-movies"></span>
-                {{ $t('common.movies') }} <strong>{{ visualStats.moviesCount }}</strong>
-                <span class="opacity-60">({{ visualStats.moviesPct }}%)</span>
-              </span>
-              <span class="legend-item">
-                <span class="legend-dot seg-series"></span>
-                {{ $t('common.seriesPlural') }} <strong>{{ visualStats.seriesCount }}</strong>
-                <span class="opacity-60">({{ visualStats.seriesPct }}%)</span>
-              </span>
-            </div>
-          </v-col>
+          </div>
 
-          <v-col cols="12" md="7" class="pl-md-6 breakdown-divider">
-            <div class="d-flex align-center justify-space-between mb-2">
-              <span class="text-subtitle-2 font-weight-bold">{{ $t('profile.chartStatusSplit') }}</span>
+          <div class="status-split-box">
+            <div class="donut-legend-title mb-3">{{ $t('profile.chartStatusSplit') }}</div>
+            <div class="status-grid">
+              <div v-for="st in visualStats.statuses" :key="st.key" class="status-mini-card">
+                <div class="status-mini-top">
+                  <span class="status-mini-dot" :style="{ backgroundColor: st.color }"></span>
+                  <span class="status-mini-lbl">{{ st.label }}</span>
+                  <strong class="status-mini-num">{{ st.count }}</strong>
+                </div>
+                <div class="status-mini-bar">
+                  <div
+                    v-if="st.count > 0"
+                    class="status-mini-fill"
+                    :style="{ width: `${Math.max(st.pct, 4)}%`, backgroundColor: st.color }"
+                  ></div>
+                </div>
+              </div>
             </div>
-            <div class="segmented-bar mb-3">
-              <div
-                v-for="st in visualStats.statuses"
-                :key="st.key"
-                v-show="st.count > 0"
-                class="seg-part card-tooltip"
-                :style="{ width: `${st.pct}%`, backgroundColor: st.color }"
-                :data-tooltip="`${st.label} · ${st.count} (${st.pct}%)`"
-              ></div>
-            </div>
-            <div class="legend-row text-caption">
-              <span v-for="st in visualStats.statuses" :key="`leg-${st.key}`" class="legend-item">
-                <span class="legend-dot" :style="{ backgroundColor: st.color }"></span>
-                {{ st.label }} <strong>{{ st.count }}</strong>
+          </div>
+        </div>
+      </v-card>
+
+      <!-- Enriched Insights: Genres & Directors -->
+      <v-row v-if="insightsLoading || topGenres.length > 0 || topDirectors.length > 0" class="mb-8" dense>
+        <!-- Favorite Genres: Tinted-Fill Pill Bars -->
+        <v-col cols="12" md="6">
+          <v-card class="bento-card rounded-xl pa-5 h-100" elevation="0">
+            <div class="chart-card-head mb-4">
+              <h3 class="chart-card-title">{{ $t('profile.chartGenresTitle') }}</h3>
+              <span v-if="!insightsLoading && topGenres.length > 0" class="chart-subtle-tag">
+                {{ topGenres[0].name }}
               </span>
             </div>
-          </v-col>
-        </v-row>
-      </v-card>
+
+            <div v-if="insightsLoading" class="d-flex flex-column" style="gap: 10px;">
+              <v-skeleton-loader v-for="n in 4" :key="n" type="text" />
+            </div>
+            <div v-else-if="topGenres.length > 0" class="genre-pill-list">
+              <div
+                v-for="(g, idx) in topGenres"
+                :key="g.id"
+                class="genre-pill-row"
+                :class="{ 'is-leader': idx === 0 }"
+              >
+                <div class="genre-pill-bg" :style="{ width: `${Math.max(g.barPct, 10)}%` }"></div>
+                <div class="genre-pill-content">
+                  <span class="genre-pill-name">{{ g.name }}</span>
+                  <span class="genre-pill-values">
+                    <strong>{{ g.count }}</strong>
+                    <span class="genre-pill-pct">{{ g.pct }}%</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <p v-else class="chart-empty">{{ $t('profile.insightsEmpty') }}</p>
+          </v-card>
+        </v-col>
+
+        <!-- Favorite Directors / Creators: Cinema Portrait Cards -->
+        <v-col cols="12" md="6">
+          <v-card class="bento-card rounded-xl pa-5 h-100" elevation="0">
+            <div class="chart-card-head mb-4">
+              <h3 class="chart-card-title">{{ $t('profile.chartDirectorsTitle') }}</h3>
+            </div>
+
+            <div v-if="insightsLoading" class="directors-card-grid">
+              <v-skeleton-loader v-for="n in 4" :key="n" type="list-item-avatar" />
+            </div>
+            <div v-else-if="topDirectors.length > 0" class="directors-card-grid">
+              <button
+                v-for="dir in topDirectors"
+                :key="dir.id"
+                type="button"
+                class="director-cinema-card"
+                @click="router.push(`/person/${dir.id}`)"
+              >
+                <img
+                  v-if="dir.profilePath"
+                  :src="`https://image.tmdb.org/t/p/w185${dir.profilePath}`"
+                  :alt="dir.name"
+                  class="director-cinema-photo"
+                  loading="lazy"
+                />
+                <span v-else class="director-cinema-photo director-cinema-fallback">
+                  <v-icon size="20" class="opacity-55">mdi-account-outline</v-icon>
+                </span>
+                <div class="director-cinema-body">
+                  <div class="director-cinema-name">{{ dir.name }}</div>
+                  <div class="director-cinema-meta">
+                    <span>{{ dir.count }} {{ $t('profile.worksWatched', dir.count) }}</span>
+                    <span v-if="dir.avgRating > 0" class="director-cinema-star">
+                      ★ {{ formatRating(dir.avgRating) }}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            </div>
+            <p v-else class="chart-empty">{{ $t('profile.insightsEmpty') }}</p>
+          </v-card>
+        </v-col>
+      </v-row>
     </template>
 
     <!-- Mes Top 10 (Global / Films / Séries) -->
@@ -742,21 +806,22 @@ const closeDialogs = () => {
       @tops-updated="userTops = $event"
     />
 
+    <!-- Sagas entamées (aperçu compact) -->
+    <SagasSection :compact="true" :defer="statsLoading || insightsLoading" />
+
+    <!-- Amis -->
+    <div id="friends">
+      <FriendsSection :defer="statsLoading" />
+    </div>
+
     <!-- Favorite Artists -->
-    <v-card class="bento-card rounded-xl pa-6 mb-8" elevation="0">
+    <v-card class="bento-card rounded-xl pa-6" elevation="0">
       <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-5">
-        <div class="d-flex align-center ga-3">
-          <div class="section-icon section-icon-heart">
-            <v-icon size="20" color="#FF528C">mdi-heart-outline</v-icon>
-          </div>
-          <div>
-            <h2 class="text-h6 font-weight-bold d-flex align-center ga-2 mb-0">
-              <span>{{ $t('profile.favoriteArtists') }}</span>
-              <span v-if="!statsLoading && favoritePeople.length > 0" class="count-pill">
-                {{ favoritePeople.length }}
-              </span>
-            </h2>
-          </div>
+        <div class="d-flex align-center ga-2">
+          <h2 class="text-h6 font-weight-bold mb-0">{{ $t('profile.favoriteArtists') }}</h2>
+          <span v-if="!statsLoading && favoritePeople.length > 0" class="count-tag">
+            {{ favoritePeople.length }}
+          </span>
         </div>
 
         <v-btn
@@ -789,16 +854,16 @@ const closeDialogs = () => {
             v-if="person.profilePath"
             :src="`https://image.tmdb.org/t/p/w185${person.profilePath}`"
             :alt="person.personName"
-            width="42"
-            height="42"
+            width="40"
+            height="40"
             loading="lazy"
             class="fav-artist-avatar"
           />
           <span v-else class="fav-artist-avatar fav-artist-avatar-fallback">
-            <v-icon size="20" class="opacity-65">mdi-account-outline</v-icon>
+            <v-icon size="18" class="opacity-60">mdi-account-outline</v-icon>
           </span>
           <span class="fav-artist-name text-truncate">{{ person.personName }}</span>
-          <v-icon size="15" class="fav-artist-chevron opacity-45">mdi-chevron-right</v-icon>
+          <v-icon size="15" class="fav-artist-chevron opacity-40">mdi-chevron-right</v-icon>
         </button>
       </div>
 
@@ -806,173 +871,6 @@ const closeDialogs = () => {
         {{ $t('profile.noFavoriteArtists') }}
       </p>
     </v-card>
-
-    <!-- Account & Security -->
-    <v-card class="bento-card rounded-xl pa-6" elevation="0">
-      <div class="d-flex align-center ga-3 mb-5">
-        <div class="section-icon">
-          <v-icon size="20" color="#8C52FF">mdi-shield-account-outline</v-icon>
-        </div>
-        <h2 class="text-h6 font-weight-bold">{{ $t('profile.accountSecurity') }}</h2>
-      </div>
-
-      <div class="account-rows">
-        <div class="account-row">
-          <div>
-            <div class="row-label">{{ $t('auth.username') }}</div>
-            <div class="row-value">{{ authStore.user?.pseudo }}</div>
-          </div>
-          <v-btn
-            variant="tonal"
-            color="#8C52FF"
-            rounded="pill"
-            size="small"
-            class="text-none font-weight-semibold"
-            @click="dialogPseudo = true"
-          >
-            {{ $t('profile.editBtn') }}
-          </v-btn>
-        </div>
-
-        <div class="account-row">
-          <div>
-            <div class="row-label">{{ $t('auth.email') }}</div>
-            <div class="row-value">{{ authStore.user?.mail }}</div>
-          </div>
-          <v-btn
-            variant="tonal"
-            color="#8C52FF"
-            rounded="pill"
-            size="small"
-            class="text-none font-weight-semibold"
-            @click="dialogEmail = true"
-          >
-            {{ $t('profile.editBtn') }}
-          </v-btn>
-        </div>
-
-        <div class="account-row">
-          <div>
-            <div class="row-label">{{ $t('auth.password') }}</div>
-            <div class="row-value">••••••••••••</div>
-          </div>
-          <v-btn
-            variant="tonal"
-            color="#8C52FF"
-            rounded="pill"
-            size="small"
-            class="text-none font-weight-semibold"
-            @click="dialogPass = true"
-          >
-            {{ $t('profile.editBtn') }}
-          </v-btn>
-        </div>
-      </div>
-    </v-card>
-
-    <!-- Edit Username Dialog -->
-    <v-dialog v-model="dialogPseudo" max-width="420">
-      <v-card class="pa-6 rounded-xl">
-        <h3 class="text-h6 font-weight-bold mb-4">{{ $t('profile.editUsername') }}</h3>
-        <v-alert v-if="errorMessage" type="error" variant="tonal" density="compact" class="mb-4">
-          {{ errorMessage }}
-        </v-alert>
-        <v-text-field
-          v-model="tempPseudo"
-          :label="$t('profile.newUsername')"
-          variant="outlined"
-          rounded="lg"
-          type="text"
-        />
-        <v-card-actions class="px-0 pt-2">
-          <v-spacer />
-          <v-btn variant="text" rounded="pill" @click="closeDialogs">{{ $t('common.cancel') }}</v-btn>
-          <v-btn color="#8C52FF" variant="flat" rounded="pill" class="px-5" @click="savePseudo">
-            {{ $t('common.validate') }}
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <!-- Edit Email Dialog -->
-    <v-dialog v-model="dialogEmail" max-width="420">
-      <v-card class="pa-6 rounded-xl">
-        <h3 class="text-h6 font-weight-bold mb-4">{{ $t('profile.editEmail') }}</h3>
-        <v-alert v-if="errorMessage" type="error" variant="tonal" density="compact" class="mb-4">
-          {{ errorMessage }}
-        </v-alert>
-        <v-text-field
-          v-model="tempEmail"
-          :label="$t('profile.newEmail')"
-          variant="outlined"
-          rounded="lg"
-          type="email"
-          :rules="emailRules"
-          class="mb-2"
-        />
-        <v-text-field
-          v-model="tempOldPass"
-          :label="$t('auth.password')"
-          type="password"
-          variant="outlined"
-          rounded="lg"
-          @keydown.enter.prevent="saveEmail"
-        />
-        <v-card-actions class="px-0 pt-2">
-          <v-spacer />
-          <v-btn variant="text" rounded="pill" @click="closeDialogs">{{ $t('common.cancel') }}</v-btn>
-          <v-btn color="#8C52FF" variant="flat" rounded="pill" class="px-5" @click="saveEmail">
-            {{ $t('common.validate') }}
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <!-- Edit Password Dialog -->
-    <v-dialog v-model="dialogPass" max-width="420">
-      <v-card class="pa-6 rounded-xl">
-        <h3 class="text-h6 font-weight-bold mb-4">{{ $t('profile.editPassword') }}</h3>
-        <v-alert v-if="errorMessage" type="error" variant="tonal" density="compact" class="mb-4">
-          {{ errorMessage }}
-        </v-alert>
-        <v-text-field
-          v-model="tempOldPass"
-          :label="$t('profile.oldPassword')"
-          type="password"
-          variant="outlined"
-          rounded="lg"
-          class="mb-2"
-          @keydown.enter.prevent="newPasswordFocus"
-        />
-        <v-text-field
-          v-model="tempPass"
-          :label="$t('profile.newPassword')"
-          type="password"
-          variant="outlined"
-          rounded="lg"
-          ref="newPassword"
-          class="mb-2"
-          @keydown.enter.prevent="newPasswordConfirmFocus"
-          :rules="passwordRules"
-        />
-        <v-text-field
-          v-model="tempPassConfirm"
-          :label="$t('profile.confirmPassword')"
-          type="password"
-          variant="outlined"
-          rounded="lg"
-          ref="newPasswordConfirm"
-          @keydown.enter.prevent="savePass"
-        />
-        <v-card-actions class="px-0 pt-2">
-          <v-spacer />
-          <v-btn variant="text" rounded="pill" @click="closeDialogs">{{ $t('common.cancel') }}</v-btn>
-          <v-btn color="#8C52FF" variant="flat" rounded="pill" class="px-5" @click="savePass">
-            {{ $t('common.validate') }}
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
   </v-container>
 
   <ShareCardDialog
@@ -981,10 +879,6 @@ const closeDialogs = () => {
     :initial-period="shareInitialPeriod"
     :stats-data="shareStatsData"
   />
-
-  <v-snackbar v-model="snackbar" timeout="3000" color="success" variant="flat" rounded="pill">
-    {{ snackbarText }}
-  </v-snackbar>
 </template>
 
 <style scoped>
@@ -994,24 +888,32 @@ const closeDialogs = () => {
 
 .profile-hero-card {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   background: var(--app-surface);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 :root[data-theme='light'] .profile-hero-card {
   border-color: rgba(0, 0, 0, 0.08);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.04);
 }
 
 .profile-hero-glow {
   position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.profile-hero-glow::after {
+  content: '';
+  position: absolute;
   top: -80px;
   right: -60px;
-  width: 320px;
-  height: 320px;
-  background: radial-gradient(circle, rgba(140, 82, 255, 0.25) 0%, transparent 70%);
-  pointer-events: none;
+  width: 280px;
+  height: 280px;
+  background: radial-gradient(circle, rgba(140, 82, 255, 0.16) 0%, transparent 70%);
 }
 
 .profile-hero-content {
@@ -1046,6 +948,30 @@ const closeDialogs = () => {
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.42));
 }
 
+.handle-link-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+:root[data-theme='light'] .handle-link-pill {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+.handle-link-pill:hover {
+  background: rgba(140, 82, 255, 0.16);
+  border-color: rgba(140, 82, 255, 0.4);
+}
+
 .holiday-pseudo-badge {
   display: inline-flex;
   align-items: center;
@@ -1072,22 +998,20 @@ const closeDialogs = () => {
   color: #0284c7 !important;
 }
 
-.info-pill {
-  display: inline-flex;
+.profile-meta-text {
+  font-size: 0.8rem;
+  opacity: 0.62;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 4px 11px;
-  border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 500;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 6px;
 }
 
-:root[data-theme='light'] .info-pill {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: rgba(0, 0, 0, 0.08);
+.meta-sep {
+  opacity: 0.5;
 }
 
+/* Original Main Stat Tiles */
 .bento-card,
 .stat-tile {
   background: var(--app-surface);
@@ -1122,217 +1046,560 @@ const closeDialogs = () => {
   opacity: 0.68;
 }
 
-.chart-range-pill {
+/* Charts Shared Header */
+.chart-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chart-card-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.chart-card-sub {
+  font-size: 0.76rem;
+  opacity: 0.6;
+  margin-top: 2px;
+}
+
+.peak-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(140, 82, 255, 0.16);
+  color: #c4b5fd;
+  white-space: nowrap;
+}
+
+:root[data-theme='light'] .peak-badge {
+  color: #6d28d9;
+}
+
+.gold-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.14);
+  color: #fbbf24;
+  white-space: nowrap;
+}
+
+:root[data-theme='light'] .gold-badge {
+  color: #b45309;
+}
+
+.chart-subtle-tag {
   font-size: 0.72rem;
   font-weight: 700;
   padding: 3px 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  opacity: 0.8;
+  opacity: 0.85;
 }
 
-:root[data-theme='light'] .chart-range-pill {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: rgba(0, 0, 0, 0.08);
+:root[data-theme='light'] .chart-subtle-tag {
+  background: rgba(15, 23, 42, 0.06);
 }
 
-.bar-chart {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 6px;
-  align-items: end;
-  height: 175px;
-  padding-top: 6px;
+.chart-empty {
+  font-size: 0.84rem;
+  opacity: 0.55;
+  text-align: center;
+  padding: 32px 0;
+  margin: 0;
 }
 
-.bar-chart-ratings {
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.bar-col {
+/* Smooth Area Spline Chart */
+.spline-wrap {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  height: 100%;
-  cursor: default;
+  gap: 6px;
 }
 
-.bar-value {
-  font-size: 0.68rem;
-  font-weight: 700;
-  opacity: 0.75;
-  height: 16px;
-  line-height: 16px;
-  margin-bottom: 4px;
-}
-
-.bar-value-zero {
-  opacity: 0;
-}
-
-.bar-track {
-  flex: 1;
+.spline-svg {
   width: 100%;
-  max-width: 28px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 8px;
-  overflow: hidden;
+  height: 148px;
+  overflow: visible;
 }
 
-:root[data-theme='light'] .bar-track {
-  background: rgba(0, 0, 0, 0.045);
+.spline-grid {
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-dasharray: 3 4;
 }
 
-.bar-fill {
-  width: 100%;
-  border-radius: 7px 7px 3px 3px;
-  transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
+.spline-base {
+  stroke: rgba(255, 255, 255, 0.12);
 }
 
-.bar-col:hover .bar-fill {
-  filter: brightness(1.18);
+:root[data-theme='light'] .spline-grid {
+  stroke: rgba(15, 23, 42, 0.08);
 }
 
-.bar-fill-activity {
-  background: linear-gradient(180deg, #a78bfa 0%, #7030F0 100%);
+:root[data-theme='light'] .spline-base {
+  stroke: rgba(15, 23, 42, 0.14);
 }
 
-.bar-fill-current {
-  background: linear-gradient(180deg, #c4b5fd 0%, #8C52FF 100%);
+.spline-grad-start {
+  stop-color: #8C52FF;
+  stop-opacity: 0.34;
 }
 
-.bar-fill-peak {
-  background: linear-gradient(180deg, #f472b6 0%, #8C52FF 100%);
+.spline-grad-end {
+  stop-color: #8C52FF;
+  stop-opacity: 0.01;
 }
 
-.rating-chart-icon {
-  color: #60a5fa;
+.spline-stroke {
+  stroke: #8C52FF;
 }
 
-.bar-fill-rating {
-  background: linear-gradient(180deg, #60a5fa 0%, #4f46e5 100%);
+.spline-dot {
+  fill: #a78bfa;
+  stroke: var(--app-surface);
+  stroke-width: 2;
+  transition: r 0.16s ease;
 }
 
-.bar-fill-rating-peak {
-  background: linear-gradient(180deg, #38bdf8 0%, #4338ca 100%);
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+.spline-dot.is-peak,
+.spline-dot.is-hovered {
+  fill: #ffffff;
+  stroke: #8C52FF;
+  stroke-width: 2.5;
 }
 
-.bar-label {
+.spline-hit {
+  cursor: pointer;
+}
+
+.spline-labels {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  text-align: center;
+}
+
+.spline-lbl {
   font-size: 0.68rem;
   font-weight: 600;
-  opacity: 0.62;
-  margin-top: 7px;
-  white-space: nowrap;
+  opacity: 0.52;
+  transition: opacity 0.15s ease, color 0.15s ease;
 }
 
-.bar-label-current {
+.spline-lbl.is-current,
+.spline-lbl.is-hovered {
   opacity: 1;
-  color: #c4a7ff;
-  font-weight: 700;
+  color: #c4b5fd;
 }
 
-:root[data-theme='light'] .bar-label-current {
+:root[data-theme='light'] .spline-lbl.is-current,
+:root[data-theme='light'] .spline-lbl.is-hovered {
   color: #6d28d9;
 }
 
-.segmented-bar {
+/* Horizontal Rating Breakdown (10 -> 1) */
+.rating-h-list {
   display: flex;
-  width: 100%;
-  height: 11px;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rating-h-row {
+  display: grid;
+  grid-template-columns: 22px 1fr 26px 32px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rating-h-row.is-empty {
+  opacity: 0.38;
+}
+
+.rating-h-score {
+  font-weight: 700;
+  text-align: right;
+  opacity: 0.78;
+}
+
+.rating-h-row.is-peak .rating-h-score {
+  opacity: 1;
+  color: #c4b5fd;
+}
+
+:root[data-theme='light'] .rating-h-row.is-peak .rating-h-score {
+  color: #6d28d9;
+}
+
+.rating-h-track {
+  height: 7px;
   border-radius: 999px;
+  background: rgba(255, 255, 255, 0.055);
   overflow: hidden;
-  gap: 2px;
-  background: rgba(255, 255, 255, 0.06);
 }
 
-:root[data-theme='light'] .segmented-bar {
-  background: rgba(0, 0, 0, 0.06);
+:root[data-theme='light'] .rating-h-track {
+  background: rgba(15, 23, 42, 0.065);
 }
 
-.seg-part {
+.rating-h-fill {
   height: 100%;
-  min-width: 6px;
-  transition: width 0.4s ease, filter 0.15s ease;
+  border-radius: 999px;
+  background: rgba(140, 82, 255, 0.55);
+  transition: width 0.4s ease;
 }
 
-.seg-part:hover {
-  filter: brightness(1.15);
-}
-
-.seg-movies {
-  background: #3b82f6;
-}
-
-.seg-series {
+.rating-h-fill.is-peak {
   background: #8C52FF;
 }
 
-.legend-row {
+.rating-h-count {
+  font-weight: 700;
+  text-align: right;
+  opacity: 0.85;
+}
+
+.rating-h-pct {
+  font-size: 0.68rem;
+  opacity: 0.5;
+  text-align: right;
+}
+
+/* Library Split: SVG Donut + Status Cards */
+.library-split-wrap {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 28px;
+  align-items: center;
+}
+
+@media (max-width: 780px) {
+  .library-split-wrap {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+}
+
+.donut-group {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 18px;
+  gap: 18px;
+  padding-right: 28px;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
+:root[data-theme='light'] .donut-group {
+  border-right-color: rgba(15, 23, 42, 0.08);
 }
 
-.legend-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  display: inline-block;
+@media (max-width: 780px) {
+  .donut-group {
+    padding-right: 0;
+    padding-bottom: 18px;
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+}
+
+.donut-box {
+  position: relative;
+  width: 78px;
+  height: 78px;
   flex-shrink: 0;
 }
 
-@media (min-width: 960px) {
-  .breakdown-divider {
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
-  }
-  :root[data-theme='light'] .breakdown-divider {
-    border-left-color: rgba(0, 0, 0, 0.08);
-  }
+.donut-svg {
+  width: 100%;
+  height: 100%;
 }
 
-.section-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: rgba(140, 82, 255, 0.14);
+.donut-track {
+  stroke: #FF528C;
+  transition: stroke 0.3s ease;
+}
+
+.donut-movies {
+  stroke: #8C52FF;
+  transition: stroke-dasharray 0.5s ease, stroke 0.3s ease;
+}
+
+.donut-center {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.section-icon-heart {
-  background: rgba(255, 82, 140, 0.14);
+.donut-total {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
-.count-pill {
+.donut-legend-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.donut-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  margin-top: 3px;
+}
+
+.donut-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.donut-dot.is-movies {
+  background: #8C52FF;
+}
+
+.donut-dot.is-series {
+  background: #FF528C;
+}
+
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 600px) {
+  .status-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.status-mini-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme='light'] .status-mini-card {
+  background: rgba(15, 23, 42, 0.025);
+  border-color: rgba(15, 23, 42, 0.07);
+}
+
+.status-mini-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  margin-bottom: 7px;
+}
+
+.status-mini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-mini-lbl {
+  opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-mini-num {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-mini-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+:root[data-theme='light'] .status-mini-bar {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.status-mini-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+/* Genres: Tinted-Fill Pill Bars */
+.genre-pill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.genre-pill-row {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme='light'] .genre-pill-row {
+  background: rgba(15, 23, 42, 0.025);
+  border-color: rgba(15, 23, 42, 0.07);
+}
+
+.genre-pill-bg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(140, 82, 255, 0.14);
+  border-radius: 9px;
+  transition: width 0.45s ease;
+}
+
+.genre-pill-row.is-leader .genre-pill-bg {
+  background: rgba(140, 82, 255, 0.28);
+}
+
+.genre-pill-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 13px;
+  font-size: 0.86rem;
+}
+
+.genre-pill-name {
+  font-weight: 600;
+}
+
+.genre-pill-values {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.genre-pill-pct {
+  font-size: 0.72rem;
+  opacity: 0.55;
+  min-width: 28px;
+  text-align: right;
+}
+
+/* Directors: Cinema Portrait Cards */
+.directors-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 540px) {
+  .directors-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.director-cinema-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.18s ease, transform 0.18s ease, background 0.18s ease;
+}
+
+:root[data-theme='light'] .director-cinema-card {
+  background: rgba(15, 23, 42, 0.025);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+.director-cinema-card:hover {
+  border-color: rgba(140, 82, 255, 0.45);
+  transform: translateY(-2px);
+}
+
+.director-cinema-photo {
+  width: 44px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  object-position: center 20%;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.director-cinema-fallback {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 0.74rem;
-  font-weight: 700;
-  background: rgba(140, 82, 255, 0.16);
-  border: 1px solid rgba(140, 82, 255, 0.3);
-  color: #c4a7ff;
 }
 
-:root[data-theme='light'] .count-pill {
-  color: #6d28d9;
+.director-cinema-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.director-cinema-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.director-cinema-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  opacity: 0.65;
+  margin-top: 3px;
+}
+
+.director-cinema-star {
+  color: #fbbf24;
+  font-weight: 700;
+  opacity: 1;
+}
+
+:root[data-theme='light'] .director-cinema-star {
+  color: #b45309;
+}
+
+/* Favorite Artists */
+.count-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+:root[data-theme='light'] .count-tag {
+  background: rgba(15, 23, 42, 0.07);
 }
 
 .fav-artists-grid {
@@ -1344,11 +1611,11 @@ const closeDialogs = () => {
 .fav-artist-chip {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 7px 12px 7px 7px;
+  gap: 10px;
+  padding: 6px 12px 6px 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   color: inherit;
   cursor: pointer;
   text-align: left;
@@ -1363,13 +1630,12 @@ const closeDialogs = () => {
 
 .fav-artist-chip:hover {
   transform: translateY(-2px);
-  background: rgba(140, 82, 255, 0.1);
-  border-color: rgba(140, 82, 255, 0.45);
+  border-color: rgba(140, 82, 255, 0.4);
 }
 
 .fav-artist-avatar {
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   object-fit: cover;
   object-position: center 20%;
@@ -1385,51 +1651,11 @@ const closeDialogs = () => {
 
 .fav-artist-name {
   flex: 1;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 600;
 }
 
 .fav-artist-chevron {
   flex-shrink: 0;
-  transition: transform 0.18s ease, opacity 0.18s ease;
-}
-
-.fav-artist-chip:hover .fav-artist-chevron {
-  transform: translateX(2px);
-  opacity: 0.9 !important;
-}
-
-.account-rows {
-  display: flex;
-  flex-direction: column;
-}
-
-.account-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-:root[data-theme='light'] .account-row {
-  border-bottom-color: rgba(0, 0, 0, 0.07);
-}
-
-.account-row:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.row-label {
-  font-size: 0.78rem;
-  opacity: 0.6;
-  margin-bottom: 2px;
-}
-
-.row-value {
-  font-size: 0.95rem;
-  font-weight: 600;
 }
 </style>

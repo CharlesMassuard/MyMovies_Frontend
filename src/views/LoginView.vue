@@ -19,19 +19,58 @@ const showPassword = ref(false);
 const showConfirmPassword = ref(false);
 const errorMessage = ref('');
 const formRef = ref(null);
+const handleField = ref(null);
 const emailField = ref(null);
 const passwordField = ref(null);
 const confirmPasswordField = ref(null);
 
 const formData = ref({
-  username: '',
+  displayName: '',
+  handle: '',
   email: '',
   password: '',
   confirmPassword: ''
 });
 
+const handleStatus = ref('idle'); // 'idle' | 'checking' | 'available' | 'taken' | 'invalid'
+let handleCheckTimer = null;
+const HANDLE_REGEX = /^[a-z0-9][a-z0-9_-]{2,29}$/;
+
+watch(
+  () => formData.value.handle,
+  (val) => {
+    clearTimeout(handleCheckTimer);
+    if (isLogin.value) return;
+    const cleaned = (val || '').trim().toLowerCase().replace(/^@/, '');
+    if (!cleaned) {
+      handleStatus.value = 'idle';
+      return;
+    }
+    if (!HANDLE_REGEX.test(cleaned)) {
+      handleStatus.value = 'invalid';
+      return;
+    }
+    handleStatus.value = 'checking';
+    handleCheckTimer = setTimeout(async () => {
+      try {
+        const res = await apiClient.get('/auth/check-username', { params: { username: cleaned } });
+        if ((formData.value.handle || '').trim().toLowerCase().replace(/^@/, '') === cleaned) {
+          handleStatus.value = res.data?.available ? 'available' : 'taken';
+        }
+      } catch {
+        handleStatus.value = 'idle';
+      }
+    }, 320);
+  }
+);
+
 const rules = {
   required: v => !!v || t('auth.requiredField'),
+  handleFormat: v => {
+    const cleaned = (v || '').trim().toLowerCase().replace(/^@/, '');
+    return HANDLE_REGEX.test(cleaned) || t('auth.handleInvalid');
+  },
+  handleAvailable: () => handleStatus.value !== 'taken' || t('auth.handleTaken'),
   email: v => /.+@.+\..+/.test(v) || t('auth.invalidEmail'),
   password: v => (v && v.length >= 6) || t('auth.passwordLength'),
   match: v => v === formData.value.password || t('auth.passwordsDoNotMatch')
@@ -82,7 +121,12 @@ const handleSubmit = async () => {
   const payload = {
     mail: formData.value.email.trim(),
     password: formData.value.password,
-    ...(isLogin.value ? {} : { pseudo: formData.value.username.trim() })
+    ...(isLogin.value
+      ? {}
+      : {
+          pseudo: formData.value.displayName.trim(),
+          username: formData.value.handle.trim().toLowerCase().replace(/^@/, '')
+        })
   };
 
   try {
@@ -159,17 +203,40 @@ const handleSubmit = async () => {
         <v-expand-transition>
           <div v-if="!isLogin">
             <v-text-field
-              v-model="formData.username"
-              :label="$t('auth.username')"
+              v-model="formData.displayName"
+              :label="$t('auth.displayName')"
               prepend-inner-icon="mdi-account-outline"
               variant="outlined"
               rounded="lg"
               color="#8C52FF"
-              autocomplete="username"
+              autocomplete="name"
               :rules="[rules.required]"
               class="mb-2"
-              @keydown.enter.prevent="focusField(emailField)"
+              @keydown.enter.prevent="focusField(handleField)"
             />
+
+            <v-text-field
+              ref="handleField"
+              v-model="formData.handle"
+              :label="$t('auth.uniqueUsername')"
+              prefix="@"
+              prepend-inner-icon="mdi-at"
+              variant="outlined"
+              rounded="lg"
+              color="#8C52FF"
+              autocomplete="username"
+              :rules="[rules.required, rules.handleFormat, rules.handleAvailable]"
+              :hint="handleStatus === 'available' ? $t('auth.handleAvailable') : $t('auth.handleHint')"
+              :persistent-hint="handleStatus === 'available' || !formData.handle"
+              class="mb-2"
+              @keydown.enter.prevent="focusField(emailField)"
+            >
+              <template #append-inner>
+                <v-progress-circular v-if="handleStatus === 'checking'" indeterminate size="16" width="2" color="#8C52FF" />
+                <v-icon v-else-if="handleStatus === 'available'" size="18" color="success">mdi-check-circle-outline</v-icon>
+                <v-icon v-else-if="handleStatus === 'taken'" size="18" color="error">mdi-close-circle-outline</v-icon>
+              </template>
+            </v-text-field>
           </div>
         </v-expand-transition>
 

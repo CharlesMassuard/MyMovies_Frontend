@@ -27,6 +27,7 @@ import SimilarMediaCarousel from '../components/SimilarMediaCarousel.vue';
 import EpisodeNextLast from '../components/EpisodeNextLast.vue';
 import SeasonCarousel from '../components/SeasonCarousel.vue';
 import SeasonEpisodesList from '../components/SeasonEpisodesList.vue';
+import FriendsMediaRatings from '../components/media/FriendsMediaRatings.vue';
 
 const props = defineProps({
   mediaType: {
@@ -272,6 +273,7 @@ const shareMediaData = computed(() => {
     backdropPath: details.value.backdrop_path || '',
     tmdbRating: details.value.vote_average || 0,
     userPseudo: authStore.isAuthenticated ? authStore.user?.pseudo || '' : '',
+    userUsername: authStore.isAuthenticated ? authStore.user?.username || authStore.user?.profileCode || '' : '',
     userStatus: statusUserMedia.value,
     userRating: averageRating.value > 0 ? averageRating.value : userRating.value || 0,
     isAverageRating: averageRating.value > 0,
@@ -406,6 +408,12 @@ onUnmounted(() => {
               « {{ userComment }} »
             </p>
           </div>
+
+          <!-- Friends' Activity & Ratings -->
+          <FriendsMediaRatings
+            :media-type="mediaType"
+            :media-id="mediaId"
+          />
 
           <div v-if="!isMovie" class="mt-8">
             <EpisodeNextLast

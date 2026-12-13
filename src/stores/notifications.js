@@ -91,7 +91,11 @@ export const useNotificationStore = defineStore('notifications', () => {
       : null;
 
     for (const n of freshUnread) {
-      const targetUrl = n.mediaId && n.mediaType
+      const targetUrl = n.type === 'FRIEND_REQUEST'
+        ? '/profil#friends'
+        : n.type === 'FRIEND_ACCEPTED' && n.profileCode
+        ? `/u/${n.profileCode}`
+        : n.mediaId && n.mediaType
         ? `/${n.mediaType}/${n.mediaId}`
         : n.personId
         ? `/person/${n.personId}`

@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import apiClient from '../api/client';
+import { useAuthStore } from '../stores/auth';
 import { isHolidayActive, isInHolidaySeason, getAnnualRecapYear } from '../utils/holidayTheme';
 import { renderStatsShareCard, renderMediaShareCard, renderTopTenShareCard } from '../utils/shareCardRenderer';
 
@@ -24,6 +25,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue']);
 const { t, locale } = useI18n();
+const authStore = useAuthStore();
 
 const format = ref('story'); // 'story' | 'post'
 const period = ref('all'); // 'all' | 'year' | 'month'
@@ -35,6 +37,7 @@ const includeDate = ref(true);
 const topArtistsByPeriod = ref({ all: null, year: null, month: null });
 const topArtistsLoaded = ref(false);
 const fetchedGlobalTop = ref(null);
+const fetchedUsername = ref('');
 const selectedWorkKeysByPeriod = ref({ year: null, month: null });
 
 const previewUrl = ref('');
@@ -92,6 +95,33 @@ const fetchTopArtists = async () => {
     if (props.modelValue) renderCard();
   } catch (err) {
     console.error('Error loading top watched artists:', err);
+  }
+};
+
+const resolvedUsername = computed(() =>
+  props.statsData?.username ||
+  props.topData?.username ||
+  props.mediaData?.userUsername ||
+  fetchedUsername.value ||
+  authStore.user?.username ||
+  authStore.user?.profileCode ||
+  ''
+);
+
+const ensureUsername = async () => {
+  if (!authStore.isAuthenticated || resolvedUsername.value) return;
+  try {
+    const res = await apiClient.get('/user/profile-settings');
+    const handle = res.data?.username || res.data?.profileCode || '';
+    if (handle) {
+      fetchedUsername.value = handle;
+      if (authStore.user) {
+        authStore.setUser({ ...authStore.user, username: handle, profileCode: handle });
+      }
+      if (props.modelValue) renderCard();
+    }
+  } catch {
+    // Non-blocking
   }
 };
 
@@ -338,6 +368,7 @@ const computedStatsPayload = computed(() => {
   return {
     period: period.value,
     pseudo,
+    username: resolvedUsername.value,
     periodLabel,
     headline,
     durationMain: dur.main,
@@ -435,6 +466,7 @@ const computedTopPayload = computed(() => {
 
   return {
     pseudo,
+    username: resolvedUsername.value,
     categoryBadge,
     headline,
     items,
@@ -496,6 +528,7 @@ const renderCard = async () => {
         backdropPath: m.backdropPath || '',
         tmdbRating: Number(m.tmdbRating) || 0,
         userPseudo: m.userPseudo || '',
+        userUsername: m.userPseudo ? resolvedUsername.value : '',
         userRating: Number(m.userRating) || 0,
         averageSubtitle: isAvg ? t('share.averageAcrossWatches', { count: m.watchCount }) : '',
         userStatusLabel: statusLabelMap.value[m.userStatus] || '',
@@ -505,7 +538,9 @@ const renderCard = async () => {
         includeDate: includeDate.value,
         labels: {
           ratedBy: m.userPseudo ? t('share.ratedBy', { pseudo: m.userPseudo }) : t('media.yourRating'),
-          sharedBy: m.userPseudo ? t('share.sharedBy', { pseudo: m.userPseudo }) : t('share.footerTagline'),
+          sharedBy: (m.userPseudo || resolvedUsername.value)
+            ? t('share.sharedBy', { pseudo: resolvedUsername.value ? `@${resolvedUsername.value}` : m.userPseudo })
+            : t('share.footerTagline'),
           myRating: t('media.yourRating'),
           myStatus: t('share.myStatus'),
           tmdbScore: t('media.tmdbRating'),
@@ -533,12 +568,12 @@ const getFileName = () => {
       .replace(/^-|-$/g, '');
 
   if (props.mode === 'stats') {
-    const pseudoSlug = slugify(props.statsData?.pseudo || 'stats');
+    const pseudoSlug = slugify(resolvedUsername.value || props.statsData?.pseudo || 'stats');
     const periodSlug = period.value === 'year' ? String(currentYear) : period.value;
     return `mymovies-${pseudoSlug}-${periodSlug}-${format.value}.png`;
   }
   if (props.mode === 'top10') {
-    const pseudoSlug = slugify(props.topData?.pseudo || 'top10');
+    const pseudoSlug = slugify(resolvedUsername.value || props.topData?.pseudo || 'top10');
     const catSlug = topCategory.value.toLowerCase();
     return `mymovies-top10-${catSlug}-${pseudoSlug}-${format.value}.png`;
   }
@@ -627,6 +662,7 @@ watch(
       includeComment.value = Boolean(props.mediaData?.userComment);
       includeDate.value = Boolean(props.mediaData?.watchedLabel);
       renderCard();
+      ensureUsername();
       fetchTopArtists();
       fetchGlobalTop();
     }

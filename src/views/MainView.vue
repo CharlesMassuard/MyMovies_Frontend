@@ -40,6 +40,7 @@ const userLibraryLoaded = ref(false);
 
 const recapStatsData = computed(() => ({
   pseudo: authStore.user?.pseudo || '',
+  username: authStore.user?.username || authStore.user?.profileCode || '',
   userMovies: rawUserMovies.value,
   userSeries: rawUserSeries.value
 }));

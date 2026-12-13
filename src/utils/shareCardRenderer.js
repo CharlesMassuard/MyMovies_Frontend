@@ -254,20 +254,33 @@ function drawPill(ctx, text, x, y, opts = {}) {
   return pillW;
 }
 
-function drawAuthorPill(ctx, cx, y, labelText, pseudo, palette) {
-  const initials = (pseudo || '?').trim().slice(0, 2).toUpperCase();
+function drawAuthorPill(ctx, cx, y, labelText, pseudo, palette, handle = '') {
+  const initials = (pseudo || handle || '?').trim().slice(0, 2).toUpperCase();
+  const cleanHandle = (handle || '').trim().replace(/^@/, '');
+  const handleSuffix = cleanHandle && cleanHandle.toLowerCase() !== (pseudo || '').trim().toLowerCase()
+    ? `  @${cleanHandle}`
+    : '';
   const height = 52;
   const avatarR = 17;
   const font = `800 21px ${FONT_STACK}`;
+  const handleFont = `700 18px ${FONT_STACK}`;
 
   ctx.save();
   ctx.font = font;
-  const safeLabel = truncateLine(ctx, labelText, 640);
+  const maxLabelW = handleSuffix ? 460 : 640;
+  const safeLabel = truncateLine(ctx, labelText, maxLabelW);
   const textW = ctx.measureText(safeLabel).width;
+  let handleW = 0;
+  let safeHandle = '';
+  if (handleSuffix) {
+    ctx.font = handleFont;
+    safeHandle = truncateLine(ctx, handleSuffix, 220);
+    handleW = ctx.measureText(safeHandle).width;
+  }
   const padLeft = 10;
   const padRight = 24;
   const gap = 12;
-  const pillW = padLeft + avatarR * 2 + gap + textW + padRight;
+  const pillW = padLeft + avatarR * 2 + gap + textW + handleW + padRight;
   const startX = cx - pillW / 2;
 
   // Outer pill
@@ -296,11 +309,18 @@ function drawAuthorPill(ctx, cx, y, labelText, pseudo, palette) {
   ctx.fillText(initials, acx, acy + 1);
 
   // Label text
+  const labelX = acx + avatarR + gap;
   ctx.font = font;
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(safeLabel, acx + avatarR + gap, acy + 1);
+  ctx.fillText(safeLabel, labelX, acy + 1);
+
+  if (safeHandle) {
+    ctx.font = handleFont;
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(safeHandle, labelX + textW, acy + 1);
+  }
   ctx.restore();
   return height;
 }
@@ -624,6 +644,7 @@ export async function renderStatsShareCard(options) {
     period = 'all', // 'all' | 'year' | 'month'
     locale = 'fr',
     pseudo = '',
+    username = '',
     periodLabel = '',
     headline = '',
     durationMain = '0h',
@@ -673,18 +694,19 @@ export async function renderStatsShareCard(options) {
   drawHeader(ctx, w, logoImg, periodLabel, palette, isStory, compactPost);
 
   // User Headline
+  const handle = (username || pseudo || '').trim().replace(/^@/, '');
   const titleY = compactPost ? 128 : isStory ? 198 : isAnnual ? 148 : 162;
   ctx.save();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  if (pseudo) {
+  if (handle) {
     ctx.font = `700 ${compactPost ? 22 : 25}px ${FONT_STACK}`;
     ctx.fillStyle = palette.accent;
-    ctx.fillText(`@${pseudo}`, padX, titleY);
+    ctx.fillText(`@${handle}`, padX, titleY);
   }
   ctx.font = `800 ${compactPost ? 38 : isStory ? 52 : isAnnual ? 42 : 44}px ${FONT_STACK}`;
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(truncateLine(ctx, headline, contentW), padX, titleY + (pseudo ? (compactPost ? 30 : 35) : 0));
+  ctx.fillText(truncateLine(ctx, headline, contentW), padX, titleY + (handle ? (compactPost ? 30 : 35) : 0));
   ctx.restore();
 
   // Hero Watch Time Card
@@ -1054,6 +1076,7 @@ export async function renderMediaShareCard(options) {
     backdropPath = '',
     tmdbRating = 0,
     userPseudo = '',
+    userUsername = '',
     userRating = 0,
     averageSubtitle = '',
     userStatusLabel = '',
@@ -1151,6 +1174,7 @@ export async function renderMediaShareCard(options) {
     drawVerdictCard(ctx, padX, cardY, contentW, cardH, palette, {
       locale,
       userPseudo,
+      userUsername,
       userRating,
       averageSubtitle,
       userStatusLabel,
@@ -1245,6 +1269,7 @@ export async function renderMediaShareCard(options) {
     drawVerdictCard(ctx, padX, cardY, contentW, cardH, palette, {
       locale,
       userPseudo,
+      userUsername,
       userRating,
       averageSubtitle,
       userStatusLabel,
@@ -1257,8 +1282,10 @@ export async function renderMediaShareCard(options) {
     });
   }
 
-  const footerRight = userPseudo
-    ? (labels.sharedBy || `Partagé par ${userPseudo}`).replace('{pseudo}', userPseudo).trim()
+  const cleanUserHandle = (userUsername || '').trim().replace(/^@/, '');
+  const footerAuthor = cleanUserHandle ? `@${cleanUserHandle}` : userPseudo;
+  const footerRight = footerAuthor
+    ? (labels.sharedBy || `Partagé par ${footerAuthor}`).replace('{pseudo}', footerAuthor).trim()
     : labels.footerTagline || '';
   drawFooter(ctx, w, h, footerRight, isStory);
 
@@ -1294,12 +1321,12 @@ function drawVerdictCard(ctx, x, y, w, h, palette, data) {
   const totalInnerH = headerBadgeH + 20 + scoreBlockH + commentH + dateH;
   let cy = y + Math.max(24, (h - totalInnerH) / 2);
 
-  // Clear Author Attribution Pill ("Note de Charles" with monogram avatar)
+  // Clear Author Attribution Pill ("Note de Charles  @charles_m" with monogram avatar)
   if (hasPseudo) {
     const pillLabel = hasUserRating
       ? (data.labels.ratedBy || `Note de ${data.userPseudo}`).replace('{pseudo}', data.userPseudo).trim()
       : (data.labels.sharedBy || `Partagé par ${data.userPseudo}`).replace('{pseudo}', data.userPseudo).trim();
-    drawAuthorPill(ctx, cx, cy, pillLabel, data.userPseudo, palette);
+    drawAuthorPill(ctx, cx, cy, pillLabel, data.userPseudo, palette, data.userUsername);
     cy += headerBadgeH + 20;
   } else {
     const eyebrowText = hasUserRating
@@ -1417,6 +1444,7 @@ export async function renderTopTenShareCard(options) {
     theme = 'mymovies', // 'mymovies' | 'holiday'
     locale = 'fr',
     pseudo = '',
+    username = '',
     categoryBadge = 'TOP 10 GLOBAL',
     headline = '',
     items = [], // [{ rank, title, posterPath, mediaType, releaseYear, rating }]
@@ -1456,18 +1484,19 @@ export async function renderTopTenShareCard(options) {
   drawHeader(ctx, w, logoImg, categoryBadge, palette, isStory, !isStory);
 
   // User Headline
+  const handle = (username || pseudo || '').trim().replace(/^@/, '');
   const titleY = isStory ? 186 : 134;
   ctx.save();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  if (pseudo) {
+  if (handle) {
     ctx.font = `700 ${isStory ? 25 : 22}px ${FONT_STACK}`;
     ctx.fillStyle = palette.accent;
-    ctx.fillText(`@${pseudo}`, padX, titleY);
+    ctx.fillText(`@${handle}`, padX, titleY);
   }
   ctx.font = `800 ${isStory ? 48 : 40}px ${FONT_STACK}`;
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(truncateLine(ctx, headline, contentW), padX, titleY + (pseudo ? (isStory ? 34 : 28) : 0));
+  ctx.fillText(truncateLine(ctx, headline, contentW), padX, titleY + (handle ? (isStory ? 34 : 28) : 0));
   ctx.restore();
 
   const footerLimitY = isStory ? h - 134 : h - 114;

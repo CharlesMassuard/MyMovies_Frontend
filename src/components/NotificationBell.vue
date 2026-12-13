@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useNotificationStore } from '../stores/notifications';
+import apiClient from '../api/client';
 import noPoster from '../assets/noPosterAvailable.webp';
 
 const router = useRouter();
@@ -37,6 +38,10 @@ const togglePanel = () => {
 
 const getTypeMeta = (item) => {
   switch (item.type) {
+    case 'FRIEND_REQUEST':
+      return { label: t('notifications.friendRequest'), color: '#8C52FF', icon: 'mdi-account-plus' };
+    case 'FRIEND_ACCEPTED':
+      return { label: t('notifications.friendAccepted'), color: '#22c55e', icon: 'mdi-account-check' };
     case 'NEW_SEASON':
       return { label: t('home.newSeason'), color: '#FF528C', icon: 'mdi-star-four-points' };
     case 'NEW_EPISODE':
@@ -53,10 +58,43 @@ const getTypeMeta = (item) => {
   }
 };
 
+const isFriendNotif = (item) => item.type === 'FRIEND_REQUEST' || item.type === 'FRIEND_ACCEPTED';
+
+const getInitials = (name) => (name ? name.trim().slice(0, 2).toUpperCase() : '?');
+
+const getNotifSubtitle = (item) => {
+  if (item.type === 'FRIEND_REQUEST') {
+    return t('notifications.friendRequestText', { handle: item.subtitle || '' });
+  }
+  if (item.type === 'FRIEND_ACCEPTED') {
+    return t('notifications.friendAcceptedText', { handle: item.subtitle || '' });
+  }
+  return item.subtitle || '';
+};
+
+const busyFriendId = ref(null);
+
+const acceptFriendFromNotif = async (item) => {
+  if (!item.friendshipId || busyFriendId.value) return;
+  busyFriendId.value = item.friendshipId;
+  try {
+    await apiClient.post(`/user/friends/${item.friendshipId}/accept`);
+    await notifStore.fetchNotifications(true);
+  } catch (err) {
+    console.error('Error accepting friend request from notification:', err);
+  } finally {
+    busyFriendId.value = null;
+  }
+};
+
 const openNotification = (item) => {
   notifStore.markAsRead(item.id);
   isOpen.value = false;
-  if (item.mediaId && item.mediaType) {
+  if (item.type === 'FRIEND_REQUEST') {
+    router.push('/profil#friends');
+  } else if (item.type === 'FRIEND_ACCEPTED' && item.profileCode) {
+    router.push(`/u/${item.profileCode}`);
+  } else if (item.mediaId && item.mediaType) {
     router.push(`/${item.mediaType}/${item.mediaId}`);
   } else if (item.personId) {
     router.push(`/person/${item.personId}`);
@@ -139,7 +177,11 @@ const openNotification = (item) => {
             :class="{ 'notif-unread': !item.read }"
             @click="openNotification(item)"
           >
+            <div v-if="isFriendNotif(item)" class="notif-avatar">
+              {{ getInitials(item.title) }}
+            </div>
             <img
+              v-else
               :src="item.posterPath ? `https://image.tmdb.org/t/p/w92${item.posterPath}` : noPoster"
               :alt="item.title"
               class="notif-poster"
@@ -153,7 +195,20 @@ const openNotification = (item) => {
                 <span v-if="item.date" class="notif-date">{{ item.date }}</span>
               </div>
               <div class="notif-title">{{ item.title }}</div>
-              <div v-if="item.subtitle" class="notif-sub">{{ item.subtitle }}</div>
+              <div v-if="getNotifSubtitle(item)" class="notif-sub">{{ getNotifSubtitle(item) }}</div>
+              <div v-if="item.type === 'FRIEND_REQUEST' && item.friendshipId" class="mt-2">
+                <v-btn
+                  size="x-small"
+                  color="#8C52FF"
+                  variant="flat"
+                  rounded="pill"
+                  class="text-none font-weight-semibold px-3"
+                  :loading="busyFriendId === item.friendshipId"
+                  @click.stop="acceptFriendFromNotif(item)"
+                >
+                  {{ $t('friends.accept') }}
+                </v-btn>
+              </div>
             </div>
             <div class="d-flex align-center ga-1 flex-shrink-0">
               <span v-if="!item.read" class="unread-dot"></span>
@@ -318,6 +373,20 @@ const openNotification = (item) => {
   border-radius: 6px;
   flex-shrink: 0;
   background: rgba(255, 255, 255, 0.06);
+}
+
+.notif-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #8C52FF, #5b21b6);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .notif-body {

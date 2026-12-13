@@ -5,6 +5,7 @@
     import apiClient from '../api/client';
     import noPoster from '../assets/noPosterAvailable.webp';
     import TopTenSection from '../components/TopTenSection.vue';
+    import SagasSection from '../components/SagasSection.vue';
 
     const router = useRouter();
     const route = useRoute();
@@ -19,7 +20,7 @@
 
     const resolveInitialType = () => {
         const tab = String(route.query.tab || '').toLowerCase();
-        if (['all', 'movie', 'serie', 'people', 'top10'].includes(tab)) return tab;
+        if (['all', 'movie', 'serie', 'people', 'top10', 'sagas'].includes(tab)) return tab;
         return 'all';
     };
 
@@ -128,7 +129,7 @@
 
     // Filtrage et tri des œuvres
     const filteredLibrary = computed(() => {
-        if (currentType.value === 'people' || currentType.value === 'top10') return [];
+        if (currentType.value === 'people' || currentType.value === 'top10' || currentType.value === 'sagas') return [];
         let base = [...userLibrary.value];
 
         if (currentType.value !== 'all') {
@@ -187,7 +188,7 @@
     });
 
     const displayedCount = computed(() => {
-        if (currentType.value === 'top10') return 0;
+        if (currentType.value === 'top10' || currentType.value === 'sagas') return 0;
         return currentType.value === 'people' ? filteredPeople.value.length : filteredLibrary.value.length;
     });
 
@@ -260,7 +261,7 @@
         () => route.query.tab,
         (newTab) => {
             const tab = String(newTab || '').toLowerCase();
-            if (['all', 'movie', 'serie', 'people', 'top10'].includes(tab) && tab !== currentType.value) {
+            if (['all', 'movie', 'serie', 'people', 'top10', 'sagas'].includes(tab) && tab !== currentType.value) {
                 currentType.value = tab;
             }
         }
@@ -329,6 +330,15 @@
         <button
           type="button"
           class="library-nav-pill"
+          :class="{ 'library-nav-pill-active': currentType === 'sagas' }"
+          @click="currentType = 'sagas'"
+        >
+          <v-icon size="16">mdi-filmstrip-box-multiple</v-icon>
+          <span>{{ $t('library.sagas') }}</span>
+        </button>
+        <button
+          type="button"
+          class="library-nav-pill"
           :class="{ 'library-nav-pill-active': currentType === 'top10' }"
           @click="currentType = 'top10'"
         >
@@ -345,6 +355,11 @@
         :user-series="rawUserSeries"
         :embedded="false"
       />
+    </template>
+
+    <!-- Onglet Sagas -->
+    <template v-else-if="currentType === 'sagas'">
+      <SagasSection :embedded="false" />
     </template>
 
     <!-- Onglet Artistes favoris -->
