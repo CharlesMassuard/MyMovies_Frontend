@@ -118,7 +118,11 @@ const stats = computed(() => {
   let moviesMinutes = 0;
   let seriesMinutes = 0;
   let monthMinutes = 0;
+  let monthMoviesMinutes = 0;
+  let monthSeriesMinutes = 0;
   let yearMinutes = 0;
+  let yearMoviesMinutes = 0;
+  let yearSeriesMinutes = 0;
   let totalWatchings = 0;
   let monthWatchings = 0;
   let yearWatchings = 0;
@@ -134,10 +138,14 @@ const stats = computed(() => {
     if (isSameYear(d)) {
       yearWatchings += 1;
       yearMinutes += durationMin;
+      if (type === 'movie') yearMoviesMinutes += durationMin;
+      else if (type === 'serie') yearSeriesMinutes += durationMin;
     }
     if (isSameMonth(d)) {
       monthWatchings += 1;
       monthMinutes += durationMin;
+      if (type === 'movie') monthMoviesMinutes += durationMin;
+      else if (type === 'serie') monthSeriesMinutes += durationMin;
     }
   };
 
@@ -181,11 +189,19 @@ const stats = computed(() => {
     yearWatchings,
     moviesMinutes,
     seriesMinutes,
+    monthMoviesMinutes,
+    monthSeriesMinutes,
+    yearMoviesMinutes,
+    yearSeriesMinutes,
     totalDuration: formatDuration(totalMinutes),
     moviesDuration: formatDuration(moviesMinutes),
     seriesDuration: formatDuration(seriesMinutes),
     monthDuration: formatDuration(monthMinutes),
+    monthMoviesDuration: formatDuration(monthMoviesMinutes),
+    monthSeriesDuration: formatDuration(monthSeriesMinutes),
     yearDuration: formatDuration(yearMinutes),
+    yearMoviesDuration: formatDuration(yearMoviesMinutes),
+    yearSeriesDuration: formatDuration(yearSeriesMinutes),
     avgRating,
     ratedCount: rated.length
   };
@@ -521,6 +537,17 @@ const userInitials = computed(() => {
           <div class="text-caption opacity-65 mt-1">
             {{ statsLoading ? '' : `${stats.monthWatchings} ${$t('media.watchings', stats.monthWatchings)}` }}
           </div>
+          <div v-if="!statsLoading && (stats.monthMoviesMinutes > 0 || stats.monthSeriesMinutes > 0)" class="duration-split mt-2">
+            <span class="duration-split-item">
+              <v-icon size="13" class="duration-split-icon-movie">mdi-movie-outline</v-icon>
+              <span>{{ stats.monthMoviesDuration }}</span>
+            </span>
+            <span class="duration-split-sep">·</span>
+            <span class="duration-split-item">
+              <v-icon size="13" class="duration-split-icon-serie">mdi-television-classic</v-icon>
+              <span>{{ stats.monthSeriesDuration }}</span>
+            </span>
+          </div>
         </div>
       </v-col>
 
@@ -533,6 +560,17 @@ const userInitials = computed(() => {
           <div class="stat-num">{{ statsLoading ? '—' : stats.yearDuration }}</div>
           <div class="text-caption opacity-65 mt-1">
             {{ statsLoading ? '' : `${stats.yearWatchings} ${$t('media.watchings', stats.yearWatchings)}` }}
+          </div>
+          <div v-if="!statsLoading && (stats.yearMoviesMinutes > 0 || stats.yearSeriesMinutes > 0)" class="duration-split mt-2">
+            <span class="duration-split-item">
+              <v-icon size="13" class="duration-split-icon-movie">mdi-movie-outline</v-icon>
+              <span>{{ stats.yearMoviesDuration }}</span>
+            </span>
+            <span class="duration-split-sep">·</span>
+            <span class="duration-split-item">
+              <v-icon size="13" class="duration-split-icon-serie">mdi-television-classic</v-icon>
+              <span>{{ stats.yearSeriesDuration }}</span>
+            </span>
           </div>
         </div>
       </v-col>
