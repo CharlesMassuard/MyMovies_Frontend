@@ -615,8 +615,23 @@ body {
 :root[data-holiday='true'] .saga-card:hover,
 :root[data-holiday='true'] .pub-recent-card:hover,
 :root[data-holiday='true'] .director-cinema-card:hover,
+:root[data-holiday='true'] .cast-grid-card:hover,
 :root[data-holiday='true'] .handle-link-pill:hover {
   border-color: rgba(220, 38, 38, 0.55) !important;
+}
+
+:root[data-holiday='true'] .view-all-card {
+  border-color: rgba(220, 38, 38, 0.4) !important;
+  background: rgba(220, 38, 38, 0.08) !important;
+}
+
+:root[data-holiday='true'] .view-all-circle {
+  background: rgba(220, 38, 38, 0.18) !important;
+  color: #fecaca !important;
+}
+
+:root[data-theme='light'][data-holiday='true'] .view-all-circle {
+  color: #b91c1c !important;
 }
 
 :root[data-holiday='true'] .saga-next-btn,

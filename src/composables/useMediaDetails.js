@@ -342,7 +342,24 @@ export function useMediaDetails(mediaType, mediaId) {
       const d = detailsRes.data || {};
       details.value = d;
 
-      credits.value = d.credits || {};
+      if (!isMovie.value && d.aggregate_credits?.cast?.length) {
+        const aggCrew = (d.aggregate_credits.crew || []).flatMap(member => {
+          if (Array.isArray(member.jobs) && member.jobs.length > 0) {
+            return member.jobs.map(j => ({
+              ...member,
+              job: j.job || '',
+              episode_count: j.episode_count ?? member.total_episode_count
+            }));
+          }
+          return [member];
+        });
+        credits.value = {
+          cast: d.aggregate_credits.cast,
+          crew: aggCrew.length > 0 ? aggCrew : (d.credits?.crew || [])
+        };
+      } else {
+        credits.value = d.credits || {};
+      }
 
       const recResults = d.recommendations?.results || [];
       similarMedia.value = recResults.slice(0, 12);
