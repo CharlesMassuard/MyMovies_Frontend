@@ -63,6 +63,20 @@ const formatDaysHours = (minutes) => {
   return `${days}${unit}${remHours > 0 ? `${remHours}h` : ''}`;
 };
 
+const formatCompactDuration = (minutes) => {
+  const totalMins = Number(minutes) || 0;
+  if (totalMins <= 0) return '0h';
+  const hours = Math.floor(totalMins / 60);
+  if (hours >= 48) {
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    const unit = locale.value === 'en' ? 'd' : 'j';
+    return `${hours}h (${days}${unit}${remHours > 0 ? `${remHours}h` : ''})`;
+  }
+  const mins = totalMins % 60;
+  return hours > 0 ? `${hours}h${String(mins).padStart(2, '0')}` : `${mins}min`;
+};
+
 const formatShortDate = (dateStr) => {
   if (!dateStr) return '';
   const d = new Date(dateStr);
@@ -283,6 +297,19 @@ const openWork = (mediaType, mediaId) => router.push(`/${mediaType}/${mediaId}`)
               </span>
             </div>
             <div class="pub-stat-lbl">{{ t('profile.statsWatchTime') }}</div>
+            <div
+              v-if="(profile.stats.moviesMinutes || 0) > 0 || (profile.stats.seriesMinutes || 0) > 0"
+              class="pub-duration-split mt-2"
+            >
+              <span class="pub-duration-split-item">
+                <v-icon size="13" class="pub-duration-icon-movie">mdi-movie-outline</v-icon>
+                <span>{{ formatCompactDuration(profile.stats.moviesMinutes) }}</span>
+              </span>
+              <span class="pub-duration-split-item">
+                <v-icon size="13" class="pub-duration-icon-serie">mdi-television-classic</v-icon>
+                <span>{{ formatCompactDuration(profile.stats.seriesMinutes) }}</span>
+              </span>
+            </div>
           </div>
         </v-col>
         <v-col cols="6" sm="3">
@@ -972,5 +999,38 @@ const openWork = (mediaType, mediaId) => router.push(`/${mediaType}/${mediaId}`)
   font-weight: 700;
   text-align: right;
   opacity: 0.85;
+}
+
+.pub-duration-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.82;
+  font-variant-numeric: tabular-nums;
+}
+
+.pub-duration-split-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pub-duration-icon-movie {
+  color: #8C52FF;
+}
+
+.pub-duration-icon-serie {
+  color: #FF528C;
+}
+
+:root[data-holiday='christmas'] .pub-duration-icon-movie {
+  color: #dc2626;
+}
+
+:root[data-holiday='christmas'] .pub-duration-icon-serie {
+  color: #16a34a;
 }
 </style>

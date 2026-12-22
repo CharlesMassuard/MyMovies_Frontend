@@ -234,7 +234,7 @@ const computedStatsPayload = computed(() => {
   userSeries
     .filter(i => i.status === 'WATCHED')
     .forEach(item => {
-      const dur = item.serie?.duration || 0;
+      const dur = item.effectiveDuration > 0 ? item.effectiveDuration : (item.serie?.duration || 0);
       let matched = false;
       trackYearMonth(item.dateViewed);
       if (matchesPeriod(item.dateViewed)) {
@@ -267,6 +267,15 @@ const computedStatsPayload = computed(() => {
         });
       }
     });
+
+  if (period.value === 'all') {
+    userSeries
+      .filter(i => i.status === 'WATCHING')
+      .forEach(item => {
+        const partial = Number(item.effectiveDuration) || 0;
+        if (partial > 0) totalMinutes += partial;
+      });
+  }
 
   const allItems = [...userMovies, ...userSeries];
   const ratedSource = period.value === 'all' ? allItems.filter(i => i.rating > 0) : periodWorks.filter(w => w.rating > 0);

@@ -115,15 +115,19 @@ const stats = computed(() => {
   const droppedCount = [...userMovies.value, ...userSeries.value].filter(i => i.status === 'DROPPED').length;
 
   let totalMinutes = 0;
+  let moviesMinutes = 0;
+  let seriesMinutes = 0;
   let monthMinutes = 0;
   let yearMinutes = 0;
   let totalWatchings = 0;
   let monthWatchings = 0;
   let yearWatchings = 0;
 
-  const recordWatch = (dateStr, durationMin) => {
+  const recordWatch = (dateStr, durationMin, type) => {
     totalWatchings += 1;
     totalMinutes += durationMin;
+    if (type === 'movie') moviesMinutes += durationMin;
+    else if (type === 'serie') seriesMinutes += durationMin;
     if (!dateStr) return;
     const d = new Date(dateStr);
     if (Number.isNaN(d.getTime()) || d.getFullYear() <= 1970) return;
@@ -139,15 +143,26 @@ const stats = computed(() => {
 
   watchedMovies.forEach(item => {
     const dur = item.movie?.duration || 0;
-    recordWatch(item.dateViewed, dur);
-    (item.watchHistories || []).forEach(h => recordWatch(h.dateViewed, dur));
+    recordWatch(item.dateViewed, dur, 'movie');
+    (item.watchHistories || []).forEach(h => recordWatch(h.dateViewed, dur, 'movie'));
   });
 
   watchedSeries.forEach(item => {
-    const dur = item.serie?.duration || 0;
-    recordWatch(item.dateViewed, dur);
-    (item.watchHistories || []).forEach(h => recordWatch(h.dateViewed, dur));
+    const dur = item.effectiveDuration > 0 ? item.effectiveDuration : (item.serie?.duration || 0);
+    recordWatch(item.dateViewed, dur, 'serie');
+    (item.watchHistories || []).forEach(h => recordWatch(h.dateViewed, dur, 'serie'));
   });
+
+  // Ongoing (WATCHING) series: only checked episodes count
+  userSeries.value
+    .filter(i => i.status === 'WATCHING')
+    .forEach(item => {
+      const partial = Number(item.effectiveDuration) || 0;
+      if (partial > 0) {
+        totalMinutes += partial;
+        seriesMinutes += partial;
+      }
+    });
 
   const rated = [...userMovies.value, ...userSeries.value].filter(i => i.rating && i.rating > 0);
   const avgRating =
@@ -164,7 +179,11 @@ const stats = computed(() => {
     totalWatchings,
     monthWatchings,
     yearWatchings,
+    moviesMinutes,
+    seriesMinutes,
     totalDuration: formatDuration(totalMinutes),
+    moviesDuration: formatDuration(moviesMinutes),
+    seriesDuration: formatDuration(seriesMinutes),
     monthDuration: formatDuration(monthMinutes),
     yearDuration: formatDuration(yearMinutes),
     avgRating,
@@ -217,7 +236,7 @@ const visualStats = computed(() => {
   userSeries.value
     .filter(i => i.status === 'WATCHED')
     .forEach(item => {
-      const dur = item.serie?.duration || 0;
+      const dur = item.effectiveDuration > 0 ? item.effectiveDuration : (item.serie?.duration || 0);
       addDatedWatch(item.dateViewed, dur);
       (item.watchHistories || []).forEach(h => addDatedWatch(h.dateViewed, dur));
     });
@@ -477,6 +496,17 @@ const userInitials = computed(() => {
           <div class="stat-num">{{ statsLoading ? '—' : stats.totalDuration }}</div>
           <div class="text-caption opacity-65 mt-1">
             {{ statsLoading ? '' : `${stats.totalWatchings} ${$t('media.watchings', stats.totalWatchings)}` }}
+          </div>
+          <div v-if="!statsLoading && (stats.moviesMinutes > 0 || stats.seriesMinutes > 0)" class="duration-split mt-2">
+            <span class="duration-split-item">
+              <v-icon size="13" class="duration-split-icon-movie">mdi-movie-outline</v-icon>
+              <span>{{ stats.moviesDuration }}</span>
+            </span>
+            <span class="duration-split-sep">·</span>
+            <span class="duration-split-item">
+              <v-icon size="13" class="duration-split-icon-serie">mdi-television-classic</v-icon>
+              <span>{{ stats.seriesDuration }}</span>
+            </span>
           </div>
         </div>
       </v-col>
@@ -1044,6 +1074,43 @@ const userInitials = computed(() => {
 .stat-lbl {
   font-size: 0.8rem;
   opacity: 0.68;
+}
+
+.duration-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+.duration-split-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.duration-split-sep {
+  opacity: 0.45;
+}
+
+.duration-split-icon-movie {
+  color: #8C52FF;
+}
+
+.duration-split-icon-serie {
+  color: #FF528C;
+}
+
+:root[data-holiday='christmas'] .duration-split-icon-movie {
+  color: #dc2626;
+}
+
+:root[data-holiday='christmas'] .duration-split-icon-serie {
+  color: #16a34a;
 }
 
 /* Charts Shared Header */
